@@ -42,12 +42,12 @@ export function think(k: Trek, f: Foe, dt: number) {
     if (sees) { f.st = 'alert'; f.t = 0; k.emit('spot', f.x, f.y + 1, f.z, I.elite ? 1 : 0, f.kind); }
   } else if (f.st === 'alert') { face(8); if (f.t > (I.elite ? 1 : 0.7)) { f.st = 'chase'; f.t = 0; f.cd = 0.4; } }
   else if (f.st === 'chase') {
-    if (safe || d > (I.elite ? 36 : 27) || home > (I.elite ? 32 : 46)) { f.st = 'idle'; f.t = 0; f.up = 0; if (I.elite) f.hp = Math.min(f.max, f.hp + f.max * 0.3); return; }
+    if (safe || d > (I.elite ? 36 : 27) || (home > (I.elite ? 32 : 46) && (!I.elite || d > 14))) { f.st = 'idle'; f.t = 0; f.up = 0; if (I.elite) f.hp = Math.min(f.max, f.hp + f.max * 0.3); return; }
     if (f.kind === 'shark') { if (f.up > 0) return; if (d > 1.5) go(to, I.speed, 6); if (f.cd <= 0 && d < 1.8) { f.st = 'wind'; f.t = 0; k.emit('wind', f.x, g, f.z, 0, f.kind); } }
     else if (f.kind === 'jelly') { if (d > 0.7) go(to, I.speed, 3); if (f.cd <= 0 && d < 1.7) wind(k, f); }
     else if (f.kind === 'totem') { const o = wrap(to - f.yaw); f.yaw += Math.sign(o) * Math.min(Math.abs(o), dt * 1.7 * sl); if (f.cd <= 0 && Math.abs(o) < 0.12 && d < I.want + 2) wind(k, f); }
     else {
-      const w = I.want; if (d > w) go(to, I.speed); else if (I.fly && d < w - 2.5 && f.kind !== 'eraser') { f.x -= Math.sin(to) * 2.2 * sl * dt; f.z -= Math.cos(to) * 2.2 * sl * dt; face(8); } else { if (f.kind === 'mantis' || f.kind === 'moth') { const s = f.id % 2 ? 1 : -1; f.x += Math.cos(to) * s * 1.9 * dt; f.z -= Math.sin(to) * s * 1.9 * dt; } face(); }
+      const w = I.want; if (d > w) go(to, I.speed); else if (I.fly && d < w - 2.5 && f.kind !== 'eraser' && (!I.elite || home < 13)) { f.x -= Math.sin(to) * 2.2 * sl * dt; f.z -= Math.cos(to) * 2.2 * sl * dt; face(8); } else { if (f.kind === 'mantis' || f.kind === 'moth') { const s = f.id % 2 ? 1 : -1; f.x += Math.cos(to) * s * 1.9 * dt; f.z -= Math.sin(to) * s * 1.9 * dt; } face(); }
       if (f.kind === 'lantern' && d < 3.2 && f.up <= 0) { f.up = 5; k.emit('poof', f.x, f.y + 1, f.z); const a = to + Math.PI + ((f.id % 3) - 1) * 0.8; f.x += Math.sin(a) * 7; f.z += Math.cos(a) * 7; push(f, 0.8); k.emit('poof', f.x, f.y + 1, f.z); }
       if (f.cd <= 0 && d < w + 2.5) wind(k, f);
     }
