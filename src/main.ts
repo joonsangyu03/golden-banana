@@ -56,7 +56,7 @@ class Game {
     r.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); $('#load').textContent = '그래픽이 멈췄어요. 새로고침해 주세요.'; $('#load').classList.remove('hide'); });
   }
   /** 화질 단계. 휴대폰은 가벼운 쪽에서 시작한다 */
-  tune() { const low = tier() === 'low'; document.body.classList.toggle('low', low); this.layers = low ? 8 : 18; this.ratio = Math.min(devicePixelRatio || 1, low ? (TOUCH ? 1.35 : 1) : 1.5); if (low) this.post = null; else this.post ??= new Post(this.renderer, 4); this.slow = this.good = this.frames = 0; }
+  tune() { const low = tier() === 'low'; document.body.classList.toggle('low', low); this.layers = low ? 8 : 18; this.ratio = Math.min(devicePixelRatio || 1, low ? (TOUCH ? 1.35 : 1) : 1.5); if (low) this.post = null; else this.post ??= new Post(this.renderer, 4); this.slow = this.good = this.frames = 0; this.base = null; this.locked = false; }
   private env() { const s = new THREE.Scene(), g = new THREE.SphereGeometry(10, 24, 16), c: number[] = [], p = g.attributes.position, a = new THREE.Color('#e4d6bd'), h = new THREE.Color('#dfeeea'), z = new THREE.Color('#7fb2c4'); for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 10, k = y < 0 ? h.clone().lerp(a, Math.min(1, -y * 3)) : h.clone().lerp(z, Math.sqrt(y)); c.push(k.r, k.g, k.b); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); s.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }))); const sun = new THREE.Mesh(new THREE.SphereGeometry(1.3, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(14, 12, 9) })); sun.position.set(-5, 6, 4); s.add(sun); const pm = new THREE.PMREMGenerator(this.renderer); this.scene.environment = pm.fromScene(s, 0.02).texture; this.scene.environmentIntensity = 0.5; pm.dispose(); }
   resize() { const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false); this.post?.size(Math.round(w * this.ratio), Math.round(h * this.ratio)); this.orbit.cam.aspect = w / h; this.orbit.cam.updateProjectionMatrix(); }
 
@@ -119,7 +119,9 @@ class Game {
     const raw = Math.min(0.1, (now - this.last) / 1000 || 0.016); this.last = now; this.adapt(raw); this.advance(this.paused && !this.online ? 0 : raw); this.render();
   }
   /** 60fps를 못 내면 털 층과 해상도를 단계적으로 줄인다 */
-  private adapt(dt: number) { if (set.quality !== 'auto' || document.hidden || ++this.frames < 90) return; if (dt > 0.0215) { this.slow++; this.good = 0; } else { this.good++; if (this.good > 20) this.slow = Math.max(0, this.slow - 1); } if (this.slow > 45) { this.slow = 0; if (this.layers > 12) this.layers = 12; else if (this.ratio > 1) { this.ratio = Math.max(1, this.ratio - 0.25); this.resize(); } else if (this.layers > 7) this.layers -= 2; else if (this.ratio > 0.7) { this.ratio -= 0.15; this.resize(); } } }
+  private ema = 0.016; private base: { dt: number; layers: number; ratio: number } | null = null; private locked = false;
+  /** 느리면 털 층과 해상도를 한 단계씩 낮춘다. 낮춰도 빨라지지 않으면(화면 주사율이나 절전 제한) 원래 화질로 되돌리고 멈춘다 */
+  private adapt(dt: number) { this.ema += (dt - this.ema) * 0.04; if (set.quality !== 'auto' || this.locked || document.hidden || ++this.frames < 90) return; if (dt > 0.0215) { this.slow++; this.good = 0; } else { this.good++; if (this.good > 20) this.slow = Math.max(0, this.slow - 1); } if (this.slow > 45) { this.slow = 0; const o = this.base; if (!o) this.base = { dt: this.ema, layers: this.layers, ratio: this.ratio }; else if (this.ratio <= 1 && this.layers <= 12 && this.ema > o.dt * 0.9) { this.locked = true; this.layers = o.layers; this.ratio = o.ratio; this.resize(); return; } if (this.layers > 12) this.layers = 12; else if (this.ratio > 1) { this.ratio = Math.max(1, this.ratio - 0.25); this.resize(); } else if (this.layers > 7) this.layers -= 2; else if (this.ratio > 0.7) { this.ratio -= 0.15; this.resize(); } } }
 
   advance(dt: number) {
     this.human.frame(dt); const s = this.match.sim;
