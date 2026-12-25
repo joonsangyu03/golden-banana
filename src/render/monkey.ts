@@ -128,7 +128,7 @@ const disc = (r: number, ang: number) => { // 눈동자: 구면 조각에 평면
 export type Mood = 'calm' | 'smug' | 'shock' | 'strain' | 'joy' | 'sad';
 export interface PoseInput {
   speed: number; grounded: boolean; vy: number; airTime: number; roll: number; hang: number; grabbed: boolean; grabbing: boolean; carry: boolean; boarding: number; windup: boolean; throwing: number;
-  work: '' | 'rope' | 'pulley' | 'rescue'; coconut: boolean; weapon: number; fire: number; dead: boolean; result: '' | 'win' | 'lose' | 'wave'; lookSide: number;
+  work: '' | 'rope' | 'pulley' | 'rescue'; coconut: boolean; weapon: number; fire: number; dead: boolean; result: '' | 'win' | 'lose' | 'wave' | 'sit' | 'sitwave'; lookSide: number;
 }
 export const IDLE_POSE: PoseInput = { speed: 0, grounded: true, vy: 0, airTime: 0, roll: 0, hang: 0, grabbed: false, grabbing: false, carry: false, boarding: 0, windup: false, throwing: 0, work: '', coconut: false, weapon: 0, fire: 0, dead: false, result: '', lookSide: 0 };
 
@@ -169,7 +169,8 @@ export class Monkey {
     this.carry.position.copy(V(0, s.chest[0] - 0.02, s.chest[1] + 0.13)).sub(t.joints[B.spine]); this.bones[B.spine].add(this.carry);
   }
   /** 팀 색 목도리. 몸통에 붙어 함께 움직인다 */
-  scarf(color: string) { const s = this.tpl.s, m = new THREE.MeshStandardMaterial({ color, roughness: 0.75 }), r = s.neck[1] + 0.062, t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.034, 10, 26).rotateX(Math.PI / 2), m), g = new THREE.Group(); t.scale.y = 1.35; g.add(t); for (const [x, a, l] of [[-0.02, 0.3, 0.17], [0.045, -0.25, 0.13]]) { const e = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, l, 4, 8), m); e.scale.z = 0.5; e.position.set(x, -0.1, r + 0.015); e.rotation.set(-0.25, 0, a * 0.6); g.add(e); } g.traverse((o) => { o.castShadow = true; }); g.position.copy(V(0, s.neck[0] - 0.005, 0.005)).sub(this.tpl.joints[B.spine]); this.bones[B.spine].add(g); }
+  private neck: { g: THREE.Group; m: THREE.MeshStandardMaterial } | null = null;
+  scarf(color: string | null) { if (this.neck) { this.neck.g.visible = !!color; if (color) this.neck.m.color.set(color); return; } if (!color) return; const s = this.tpl.s, m = new THREE.MeshStandardMaterial({ color, roughness: 0.75 }), r = s.neck[1] + 0.062, t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.034, 10, 26).rotateX(Math.PI / 2), m), g = new THREE.Group(); t.scale.y = 1.35; g.add(t); for (const [x, a, l] of [[-0.02, 0.3, 0.17], [0.045, -0.25, 0.13]]) { const e = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, l, 4, 8), m); e.scale.z = 0.5; e.position.set(x, -0.1, r + 0.015); e.rotation.set(-0.25, 0, a * 0.6); g.add(e); } g.traverse((o) => { o.castShadow = true; }); g.position.copy(V(0, s.neck[0] - 0.005, 0.005)).sub(this.tpl.joints[B.spine]); this.bones[B.spine].add(g); this.neck = { g, m }; }
   setLayers(n: number) { this.shells.instanceCount = Math.max(1, Math.min(this.maxLayers, n)); this.hairMesh.visible = n > 5; }
   get height() { return this.tpl.s.hair.p[1] + this.tpl.s.hair.r + 0.18; }
   steal() { this.smugT = 1.6; }
@@ -204,6 +205,10 @@ export class Monkey {
     if (p.roll > 0) { both(B.armL, -1.5, 0.25); both(B.foreL, -1.4, 0); q[B.legL] = [-1.8, 0, 0.1]; q[B.legR] = [-1.7, 0, -0.1]; q[B.shinL] = [1.9, 0, 0]; q[B.shinR] = [1.8, 0, 0]; q[B.spine] = [0.6, 0, 0]; q[B.head] = [0.5, 0, 0]; this.spin = -(1 - p.roll) * Math.PI * 2; k = 26; } else this.spin = 0;
     if (p.boarding > 0) { const y = Math.sin(T * 16) * 0.06; both(B.armL, -1.15 + y, 0.3); q[B.spine][0] = 0.1; q[B.head][0] = -0.35; bob += Math.abs(Math.sin(T * 7)) * 0.035; }
     if (p.result === 'win') { const y = Math.sin(T * 7); q[B.armL] = [-0.95, 0, 0.2]; q[B.foreL] = [-1, 0, -0.4]; q[B.armR] = [-2.7, 0, -0.35 + y * 0.35]; q[B.foreR] = [-0.2, 0, y * 0.3]; q[B.head] = [-0.1, 0, y * 0.1]; bob += Math.abs(y) * 0.03; }
+    if (p.result === 'sit' || p.result === 'sitwave') { // 걸상에 걸터앉아 다리를 달랑거린다
+      const w = Math.sin(T * (slow ? 1.6 : 2.6) + this.phase) * 0.22, y = Math.sin(T * 8); q[B.legL] = [-1.42, 0, 0.12]; q[B.legR] = [-1.42, 0, -0.12]; q[B.shinL] = [1.25 + w, 0, 0]; q[B.shinR] = [1.25 - w, 0, 0]; q[B.spine] = [0.06 + br * 0.03, 0, 0]; both(B.armL, -0.55, 0.12); both(B.foreL, -0.5, -0.25);
+      if (p.result === 'sitwave') { q[B.armR] = [-2.7, 0, -0.3 + y * 0.4]; q[B.foreR] = [-0.15, 0, y * 0.3]; bob += Math.abs(y) * 0.02; }
+    }
     if (p.result === 'wave') { const y = Math.sin(T * 8 + this.phase); q[B.armR] = [-2.8, 0, -0.3 + y * 0.45]; q[B.foreR] = [-0.1, 0, y * 0.35]; q[B.head] = [-0.45, 0, y * 0.08]; if (id === 'PINK') { q[B.armL] = [-2.8, 0, 0.3 - y * 0.45]; bob += Math.abs(y) * 0.07; } }
     if (p.result === 'lose') { both(B.armL, 0.15, -0.05); q[B.spine] = [0.32, 0, 0]; q[B.head] = [0.38, 0, 0]; }
     if (this.smugT > 0) { this.smugT -= dt; if (id === 'PINK') q[B.head][2] = 0.18; }
@@ -223,7 +228,7 @@ export class Monkey {
 
   private face(dt: number, p: PoseInput) {
     const s = this.tpl.s; let m: Mood = 'calm';
-    if (p.roll > 0 || p.hang || p.grabbed || (!p.grounded && p.vy < -9)) m = 'shock'; else if (p.result === 'win' || p.result === 'wave') m = 'joy'; else if (p.result === 'lose') m = 'sad'; else if (p.work || p.windup || p.boarding > 0) m = 'strain'; else if (this.smugT > 0 || p.carry) m = 'smug'; this.mood = m;
+    if (p.roll > 0 || p.hang || p.grabbed || (!p.grounded && p.vy < -9)) m = 'shock'; else if (p.result === 'win' || p.result === 'wave' || p.result === 'sitwave') m = 'joy'; else if (p.result === 'lose') m = 'sad'; else if (p.work || p.windup || p.boarding > 0) m = 'strain'; else if (this.smugT > 0 || p.carry) m = 'smug'; this.mood = m;
     this.blink -= dt; if (this.blink < -0.14) this.blink = 1.8 + Math.random() * 3; if (p.throwing > 0.8 && this.id === 'AQUA') this.blink = Math.min(this.blink, 0);
     const shut = this.blink < 0 ? 1 : 0, lid = shut ? 1 : m === 'shock' ? (this.id === 'MINT' ? 0.12 : -0.1) : m === 'strain' ? s.eye.lid + 0.28 : m === 'joy' ? Math.max(s.eye.lid, 0.3) : m === 'sad' ? s.eye.lid + 0.2 : m === 'smug' ? Math.max(s.eye.lid, 0.42) : s.eye.lid;
     let gx = Math.sin(this.t * 0.6) * 0.12 + p.lookSide * 0.45, gy = 0; if (m === 'smug') gx = Math.sin(this.t * 1.4) > 0 ? 0.55 : -0.55; if (p.hang || p.result === 'wave') gy = 0.35;

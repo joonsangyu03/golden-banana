@@ -1,0 +1,7 @@
+// 대기 화면을 화면 크기별로 찍는다. 개발 서버와 판정 서버가 켜져 있어야 한다
+import { launch, page } from './pw.mjs';
+const b = await launch(), sizes = { d: { viewport: { width: 1280, height: 720 } }, p: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, l: { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true } }, only = process.argv[2];
+for (const [n, o] of Object.entries(sizes)) { if (only && !only.includes(n)) continue; const p = await page(b, 'http://localhost:5173/', o); await p.waitForFunction('window.game && game.match', null, { timeout: 90000 }); await p.evaluate(() => { game.manual = true; intro.seen = true; });
+  const shot = async (k) => { await p.evaluate(() => { for (let i = 0; i < 40; i++) game.advance(1 / 60); game.render(); }); await p.waitForTimeout(700); await p.screenshot({ path: `shots/pl-${n}${k}.png`, timeout: 180000 }); };
+  await shot(0); await p.evaluate(() => { document.querySelector('#online').click(); }); await p.waitForTimeout(300); await p.fill('#nname', '감독'); await shot(1); await p.evaluate(() => document.querySelector('#nmake').click()); await p.waitForSelector('#n2:not(.hide)'); await p.evaluate(() => { const r = net.room; r.seats.push({ slot: 1, name: '졸린원숭이', host: false, on: true }, { slot: 4, name: '친구', host: false, on: true }, { slot: 5, name: '신난원숭이', host: false, on: true }); net.onRoom(); }); await shot(2); await p.close(); }
+await b.close();
