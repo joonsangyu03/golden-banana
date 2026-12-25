@@ -33,6 +33,10 @@ npm run build    # dist/index.html 한 파일. 더블클릭으로도 열린다
 
 휴대폰: 왼쪽 화면을 끌어 이동, 오른쪽 빈 곳을 끌어 시점, 나머지는 버튼. 밀기·잡기·코코넛은 가까운 상대에게 자동 조준된다.
 
+## 공유 이미지
+
+`public/og.jpg`(1200x630)는 개발 서버를 켠 뒤 `node tools/og.mjs`로 다시 만든다. 바꾸면 `index.html`의 `og.jpg?v=` 숫자를 올려야 메신저가 새 그림을 받아 간다. 주소가 바뀌면 `index.html`의 og:image와 twitter:image도 고친다.
+
 ## 시작 영상
 
 처음 시작할 때 `public/intro.mp4`(휴대폰은 `intro-720.mp4`)가 재생된다. 10초를 본 뒤 버튼, Enter, Space, Esc로 건너뛴다(`src/ui/intro.ts`의 `SKIP_AFTER`). 한 번 봤으면 새로고침 전까지 다시 틀지 않으며, 로비의 "영상 보기"로 언제든 볼 수 있다.
