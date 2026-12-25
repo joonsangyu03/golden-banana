@@ -1,0 +1,235 @@
+import './assets/fonts.css';
+import * as THREE from 'three';
+import { Match } from './bots/match';
+import { GameAudio } from './audio/audio';
+import { OrbitCam } from './render/camera';
+import { Fx } from './render/fx';
+import { furShared } from './render/fur';
+import { Island } from './render/island';
+import { IDLE_POSE, Monkey, type PoseInput } from './render/monkey';
+import { bananaMesh } from './render/props';
+import { Post } from './render/post';
+import { bubbleMat } from './render/toys';
+import { NetClient, OnlineMatch } from './net/client';
+import { TouchPad, isTouch } from './ui/touch';
+import { Intro } from './ui/intro';
+import { CHARS } from './sim/sim';
+import { DT, HIT, T } from './sim/config';
+import type { Cmd, SimEvent } from './sim/types';
+import { BALLOON, PULLEYS, ROPES } from './sim/world';
+import { EMOTE_SVG, Hud, NAMES, SNACK_SVG, awards, badge, type HudCtx } from './ui/hud';
+import { HumanController } from './ui/input';
+import { loadSettings, saveRound, saveSettings } from './ui/settings';
+
+const $ = <E extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as E;
+const V = THREE.Vector3, set = loadSettings();
+type Mode = 'lobby' | 'play' | 'result';
+const TOUCH = isTouch(), net = new NetClient(); if (TOUCH) document.body.classList.add('touch');
+const tier = () => set.quality === 'low' || (set.quality === 'auto' && TOUCH) ? 'low' : 'high';
+const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }, esc = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c]);
+
+class Actor { // 원숭이 하나와 머리 위 배지, 발밑 면역 표시
+  m: Monkey; badge: THREE.Sprite; immune: THREE.Mesh; banana: THREE.Group; coco: THREE.Mesh; mark: THREE.Sprite; px = 0; py = 0; pz = 0; pyaw = 0; x = 0; y = 0; z = 0; yaw = 0; spd = 0; splash = false; bub: THREE.Mesh; emo: THREE.Sprite; ex = 0; ey = 0; ez = 0;
+  constructor(scene: THREE.Scene, slot: number, me: boolean) {
+    this.m = new Monkey(CHARS[slot]); scene.add(this.m.root); this.badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex(slot, me), depthTest: true, transparent: true, toneMapped: false })); this.badge.scale.setScalar(0.36); scene.add(this.badge);
+    const ig = new THREE.BufferGeometry(), v: number[] = []; for (let i = 0; i < 14; i++) { const r = new THREE.RingGeometry(0.46, 0.53, 3, 1, (i / 14) * 6.283, 0.26).rotateX(-Math.PI / 2).toNonIndexed(); v.push(...(r.attributes.position.array as Float32Array)); } ig.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); this.immune = new THREE.Mesh(ig, new THREE.MeshBasicMaterial({ color: '#ffffff', depthWrite: false, transparent: true, side: THREE.DoubleSide })); scene.add(this.immune);
+    this.banana = bananaMesh(); this.banana.visible = false; this.banana.position.set(0, -0.16, 0.03); this.m.carry.add(this.banana); this.coco = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), new THREE.MeshStandardMaterial({ color: '#7b5a40', roughness: 0.95 })); this.coco.position.set(-0.16, 0.12, 0.06); this.coco.visible = false; this.m.carry.add(this.coco);
+    this.bub = new THREE.Mesh(new THREE.SphereGeometry(0.88, 32, 24), bubbleMat); this.bub.visible = false; scene.add(this.bub); this.emo = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, toneMapped: false })); this.emo.visible = false; scene.add(this.emo);
+    this.mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: bananaTex(), transparent: true, depthTest: false, toneMapped: false })); this.mark.scale.setScalar(0.34); this.mark.visible = false; scene.add(this.mark);
+  }
+  dispose(scene: THREE.Scene) { scene.remove(this.m.root, this.badge, this.immune, this.mark, this.bub, this.emo); }
+}
+const svgTex = (svg: string, size = 128) => { const c = document.createElement('canvas'); c.width = c.height = size; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const i = new Image(); i.onload = () => { c.getContext('2d')!.drawImage(i, 0, 0, size, size); t.needsUpdate = true; }; i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); return t; };
+const tcache = new Map<string, THREE.Texture>(); const memo = (k: string, f: () => THREE.Texture) => { if (!tcache.has(k)) tcache.set(k, f()); return tcache.get(k)!; };
+const badgeTex = (s: number, me: boolean) => memo('b' + s + me, () => svgTex(badge(s, CHARS[s]).replace('<svg viewBox="0 0 40 40"', `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="-4 -4 48 48"`).replace('</svg>', me ? '<path d="M14 43h12l-6 0Z"/><circle cx="20" cy="20" r="22" fill="none" stroke="#fff" stroke-width="3"/></svg>' : '</svg>')));
+const emoTex = (n: number) => memo('e' + n, () => svgTex(EMOTE_SVG[n]));
+const bananaTex = () => memo('ban', () => svgTex('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 44 44"><path d="M9 9c0 17 9 27 24 28 3 .2 5-3 2-5C23 29 18 21 17 8c-.3-4-8-3-8 1Z" fill="none" stroke="#FFBE28" stroke-width="4" stroke-linejoin="round"/></svg>'));
+
+class Game {
+  renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); orbit = new OrbitCam(); audio = new GameAudio(set.vol); hud = new Hud(set); fx!: Fx; match!: Match | OnlineMatch; online: OnlineMatch | null = null; post: Post | null = null; pad: TouchPad | null = null; names: string[] = CHARS.map((c) => NAMES[c]); island!: Island; actors: Actor[] = []; human!: HumanController; npcs: Monkey[] = []; pings: { m: THREE.Group; t: number }[] = [];
+  mode: Mode = 'lobby'; paused = false; synced = true; round = 0; acc = 0; last = 0; me = set.slot; prevBan = new V(); resultT = 0; lobbyT = 0; shown = false; autoplay = false; slow = 0; good = 0; ratio = 1; layers = 18; frames = 0; manual = false; cine = false; statsSaved = false; prevCount = 4;
+  constructor() {
+    // 털의 alpha-to-coverage 값이 페이지 배경과 섞이지 않도록 불투명 캔버스를 쓴다
+    const cv = $<HTMLCanvasElement>('#c'), gl = cv.getContext('webgl2', { alpha: false, antialias: true, depth: true, stencil: false, powerPreference: 'high-performance' }); if (!gl) throw new Error('WebGL2');
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas: cv, context: gl, antialias: true })); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.92; this.scene.fog = new THREE.Fog('#c9e2de', 60, 260); this.tune();
+    this.fx = new Fx(this.scene); this.env(); this.resize(); addEventListener('resize', () => this.resize()); document.addEventListener('visibilitychange', () => { if (this.cine) return; if (document.hidden) { if (this.mode === 'play' && !this.online) this.pause(); this.audio.suspend(); } else if (!this.paused) this.audio.resume(this.match.sim.banana.state === 'BOARDING'); else if (this.audio.ctx) this.audio.resume(false); });
+    r.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); $('#load').textContent = '그래픽이 멈췄어요. 새로고침해 주세요.'; $('#load').classList.remove('hide'); });
+  }
+  /** 화질 단계. 휴대폰은 가벼운 쪽에서 시작한다 */
+  tune() { const low = tier() === 'low'; document.body.classList.toggle('low', low); this.layers = low ? 8 : 18; this.ratio = Math.min(devicePixelRatio || 1, low ? (TOUCH ? 1.35 : 1) : 1.5); if (low) this.post = null; else this.post ??= new Post(this.renderer, 4); this.slow = this.good = this.frames = 0; }
+  private env() { const s = new THREE.Scene(), g = new THREE.SphereGeometry(10, 24, 16), c: number[] = [], p = g.attributes.position, a = new THREE.Color('#e4d6bd'), h = new THREE.Color('#dfeeea'), z = new THREE.Color('#7fb2c4'); for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 10, k = y < 0 ? h.clone().lerp(a, Math.min(1, -y * 3)) : h.clone().lerp(z, Math.sqrt(y)); c.push(k.r, k.g, k.b); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); s.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }))); const sun = new THREE.Mesh(new THREE.SphereGeometry(1.3, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(14, 12, 9) })); sun.position.set(-5, 6, 4); s.add(sun); const pm = new THREE.PMREMGenerator(this.renderer); this.scene.environment = pm.fromScene(s, 0.02).texture; this.scene.environmentIntensity = 0.5; pm.dispose(); }
+  resize() { const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false); this.post?.size(Math.round(w * this.ratio), Math.round(h * this.ratio)); this.orbit.cam.aspect = w / h; this.orbit.cam.updateProjectionMatrix(); }
+
+  /** 새 경기. 이전 경기의 입력 리스너, 메시, 루프는 모두 정리한다 */
+  build(mode: Mode, scenario: 'normal' | 'p0' = 'normal', seed = (Math.random() * 1e9) | 0, netRound = 0) {
+    this.human?.dispose(); this.island?.dispose(this.scene); this.actors.forEach((a) => a.dispose(this.scene)); this.npcs.forEach((n) => this.scene.remove(n.root)); this.npcs = []; this.pings.forEach((p) => this.scene.remove(p.m)); this.pings = []; this.audio.resetRound(); this.hud.reset(); this.pad?.dispose(); this.pad = null; this.flash();
+    this.me = netRound ? net.room!.you : set.slot; this.round++; this.human = new HumanController(this.renderer.domElement, this.orbit, set); this.human.onPause = () => this.pause(); if (TOUCH && mode === 'play') { this.pad = new TouchPad(this.orbit, set); this.human.touch = this.pad; this.human.device = 'touch'; } $('#touch').classList.toggle('hide', !this.pad);
+    this.online = netRound ? new OnlineMatch(seed, netRound, this.me, this.human, (b) => net.bin(b)) : null; net.match = this.online; this.names = CHARS.map((c, i) => (netRound ? net.room!.seats.find((q) => q.slot === i)?.name ?? NAMES[c] + ' 봇' : NAMES[c]));
+    this.match = this.online ?? new Match({ seed, roundId: this.round, scenario }, mode === 'lobby' || this.autoplay ? new Map() : new Map([[this.me, this.human]])); this.island = new Island(this.match.sim, this.scene, tier() === 'low'); this.island.keyMode = mode === 'lobby' ? 'lobby' : 'play'; if (scenario === 'p0') this.island.sync();
+    this.actors = this.match.sim.players.map((p) => { const a = new Actor(this.scene, p.slot, p.slot === this.me && mode !== 'lobby'); a.px = a.x = p.x; a.py = a.y = p.y; a.pz = a.z = p.z; a.pyaw = a.yaw = p.yaw; return a; });
+    this.orbit.yaw = Math.PI; this.orbit.pitch = (18 * Math.PI) / 180; this.orbit.shakeOn = set.shake; this.orbit.snap(); this.acc = 0; this.resultT = 0; this.shown = false; this.statsSaved = false; this.prevCount = 4; this.paused = false; this.mode = mode; const b = this.match.sim.banana; this.prevBan.set(b.x, b.y, b.z);
+    $('#hud').classList.toggle('hide', mode === 'lobby'); $('#title').classList.toggle('hide', mode !== 'lobby'); $('#result').classList.add('hide'); $('#pause').classList.add('hide'); if (mode !== 'lobby') $('#net').classList.add('hide'); $('#menu').classList.toggle('hide', mode !== 'play'); document.body.classList.toggle('hc', set.contrast);
+  }
+  flash() { const f = $('#fade'); f.classList.add('on'); void f.offsetWidth; requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on'))); }
+  /** 온라인 경기 시작(또는 진행 중인 방에 합류) */
+  begin(seed: number, round: number) { this.synced = false; this.audio.unlock(); this.audio.resume(false); this.build('play', 'normal', seed, round); this.human.enabled = true; this.human.lock(); this.audio.setMusic('coop'); }
+  lobby() { this.lobbyT = 0; this.build('lobby', 'normal', 7); this.audio.setMusic('coop'); }
+  start(scenario: 'normal' | 'p0' = 'normal', seed?: number) { this.audio.unlock(); this.audio.resume(false); this.build('play', scenario, seed); this.human.enabled = true; this.human.lock(); this.renderer.domElement.focus(); this.audio.setMusic(scenario === 'p0' ? 'contest' : 'coop'); }
+  pause() { if (this.mode !== 'play' || this.paused || this.match.sim.ended) return; this.paused = true; this.human.enabled = false; this.human.clear(); this.human.unlock(); if (!this.online) this.audio.suspend(); $('#ptitle').textContent = this.online ? '메뉴 (경기는 계속돼요)' : '잠깐 멈춤'; $('#resume').textContent = '계속하기'; $('#quit').classList.remove('hide'); $('#pause').classList.remove('hide'); $('#resume').focus({ preventScroll: true }); }
+  resume() { saveSettings(set); this.audio.apply(); this.orbit.shakeOn = set.shake; document.body.classList.toggle('hc', set.contrast); $('#pause').classList.add('hide'); if (this.mode === 'play' && this.paused) { this.paused = false; this.human.enabled = true; this.human.lock(); this.renderer.domElement.focus(); this.audio.resume(this.match.sim.banana.state === 'BOARDING'); } }
+
+  private step() {
+    for (const [i, p] of this.match.sim.players.entries()) { const a = this.actors[i]; a.px = p.x; a.py = p.y; a.pz = p.z; a.pyaw = p.yaw; } const b = this.match.sim.banana; this.prevBan.set(b.x, b.y, b.z);
+    for (const e of this.match.step()) this.event(e);
+    if (this.online && !this.synced && this.online.snaps > 0) { this.synced = true; this.island.sync(); if (this.match.sim.contest) this.audio.setMusic('contest'); }
+    if (this.online) this.online.err.forEach((e, i) => { const a = this.actors[i]; a.ex += e.x; a.ey += e.y; a.ez += e.z; e.x = e.y = e.z = 0; });
+    const s = this.match.sim, n = Math.ceil(s.countdown / 60); if (n !== this.prevCount && this.mode === 'play') { if (n > 0 && n < 4) { this.hud.toast(String(n), 0.95); this.audio.count(false); } else if (n === 0) this.audio.count(true); this.prevCount = n; }
+  }
+  private event(e: SimEvent) {
+    this.island.onEvent(e); if (this.mode === 'lobby') return; this.audio.onEvent(e, CHARS); this.hud.onEvent(e, this.ctx()); const fx = this.fx, x = e.x ?? 0, y = e.y ?? 0, z = e.z ?? 0;
+    switch (e.type) {
+      case 'foot.land': fx.burst(x, y + 0.05, z, 7, e.info === 'sand' ? '#efe0c2' : '#e6e2cf', { sp: 1.6, up: 0.6 }); break;
+      case 'foot.jump': fx.burst(x, y + 0.05, z, 4, '#efe6d2', { sp: 1, up: 0.4 }); break;
+      case 'body.hit': fx.burst(x, y + 0.7, z, 12, '#fffaf0', { sp: 2.8, up: 2, s: 0.08 }); if (e.slot === this.me) this.orbit.kick(0.5); break;
+      case 'rescue.ok': fx.burst(x, y + 0.6, z, 10, '#f1a9a0', { sp: 1.8, up: 2.2, s: 0.07 }); break;
+      case 'rope.lock': fx.burst(x, 1.4, z, 14, '#8fd0c4', { sp: 2, up: 2 }); break;
+      case 'banana.pick': this.actors[e.slot!].m.steal(); break;
+      case 'banana.spawn': fx.burst(x, y + 0.7, z, 26, '#FFBE28', { sp: 3, up: 4, s: 0.07, g: 6, life: 1 }); this.audio.setMusic('contest'); break;
+      case 'banana.land': fx.burst(x, y + 0.1, z, 8, '#FFBE28', { sp: 1.8, up: 1.4, s: 0.05 }); break;
+      case 'board.start': this.audio.setMusic('board'); break; case 'board.cancel': if (e.info !== 'timeout') this.audio.setMusic('contest'); break;
+      case 'target.hit': fx.burst(x, y, z, 14, '#ea7a63', { sp: 2, up: 2 }); break;
+      case 'floor.collapse': this.orbit.kick(0.9); break;
+      case 'pad.bounce': this.island.toys.bounce(x, z); fx.burst(x, y + 0.3, z, 9, '#fff1dc', { sp: 2, up: 2.4 }); break;
+      case 'snack.pick': fx.burst(x, y + 0.8, z, 9, '#8fe0d2', { sp: 1.6, up: 2, s: 0.06 }); break;
+      case 'snack.use': if (e.n === 1) fx.burst(x, y + 0.6, z, 12, '#ff8a4a', { sp: 2.2, up: 1.5, s: 0.08 }); break;
+      case 'slip': fx.burst(x, y + 0.1, z, 10, '#a9c464', { sp: 2.4, up: 1.6, s: 0.06 }); break;
+      case 'nut.hit': fx.burst(x, y + 0.9, z, 12, '#fff6e5', { sp: 2.6, up: 1.8, s: 0.06 }); break;
+      case 'bubble.pop': fx.burst(x, y + 0.7, z, 16, '#cdeffa', { sp: 2.8, up: 2, s: 0.05 }); break;
+      case 'ping': { const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthTest: false }), r = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 36).rotateX(-Math.PI / 2), m), c = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.4, 4), m); c.rotation.x = Math.PI; c.position.y = 1.5; g.add(r, c); g.position.set(x, y + 0.06, z); this.scene.add(g); this.pings.push({ m: g, t: 3 }); break; }
+      case 'round.win': case 'round.fail': if (this.online) { const s = this.match.sim; s.ended = true; s.winner = e.type === 'round.win' ? e.slot! : null; } $('#touch').classList.add('hide'); $('#menu').classList.add('hide'); $('#pause').classList.add('hide'); this.paused = false; this.mode = 'result'; this.resultT = 0; this.human.enabled = false; this.human.unlock(); $('#hud').classList.add('hide'); break;
+    }
+  }
+  private ctx(): HudCtx {
+    const cam = this.orbit.cam, v = new V(); return { sim: this.match.sim, me: this.me, aim: this.orbit.yaw, device: this.human.device, names: this.names.map(esc),
+      project: (x, y, z) => { v.set(x, y, z).applyMatrix4(cam.matrixWorldInverse); const behind = v.z > -0.1; v.applyMatrix4(cam.projectionMatrix); const sx = v.x * 0.5 + 0.5, sy = -v.y * 0.5 + 0.5; return { x: sx, y: sy, behind, on: !behind && sx > 0.03 && sx < 0.97 && sy > 0.04 && sy < 0.97 }; },
+      relDir: (x, z) => { const p = this.match.sim.players[this.me], a = Math.atan2(x - p.x, z - p.z); return this.orbit.yaw - a; } };
+  }
+
+  frame(now: number) {
+    const raw = Math.min(0.1, (now - this.last) / 1000 || 0.016); this.last = now; this.adapt(raw); this.advance(this.paused && !this.online ? 0 : raw); this.render();
+  }
+  /** 60fps를 못 내면 털 층과 해상도를 단계적으로 줄인다 */
+  private adapt(dt: number) { if (set.quality !== 'auto' || document.hidden || ++this.frames < 90) return; if (dt > 0.0215) { this.slow++; this.good = 0; } else { this.good++; if (this.good > 20) this.slow = Math.max(0, this.slow - 1); } if (this.slow > 45) { this.slow = 0; if (this.layers > 12) this.layers = 12; else if (this.ratio > 1) { this.ratio = Math.max(1, this.ratio - 0.25); this.resize(); } else if (this.layers > 7) this.layers -= 2; else if (this.ratio > 0.7) { this.ratio -= 0.15; this.resize(); } } }
+
+  advance(dt: number) {
+    this.human.frame(dt); const s = this.match.sim;
+    if (this.mode !== 'lobby') { this.acc += dt; let n = 0; while (this.acc >= DT && n++ < 6) { this.step(); this.acc -= DT; } if (n >= 6) this.acc = 0; }
+    const k = this.mode === 'lobby' ? 1 : Math.min(1, this.acc / DT), L = THREE.MathUtils.lerp; furShared.uTime.value += dt; this.lobbyT += dt; if (this.mode === 'result') this.resultT += dt;
+    const camP = this.orbit.cam.position, npcRope = s.npc.active;
+    s.players.forEach((p, i) => {
+      const a = this.actors[i], jump = Math.hypot(p.x - a.px, p.z - a.pz) > 1.5 ? 1 : k; a.x = L(a.px, p.x, jump); a.y = L(a.py, p.y, jump); a.z = L(a.pz, p.z, jump); if (this.online) { const q = Math.exp(-11 * dt); a.ex *= q; a.ey *= q; a.ez *= q; a.x += a.ex; a.y += a.ey; a.z += a.ez; } let dy = (p.yaw - a.pyaw) % 6.28319; if (dy > Math.PI) dy -= 6.28319; if (dy < -Math.PI) dy += 6.28319; a.yaw = a.pyaw + dy * k;
+      const v = Math.hypot(p.vx, p.vz) * (p.grounded || !p.dead ? 1 : 0), u = p.use?.kind; a.spd = v;
+      const pose: PoseInput = { ...IDLE_POSE, speed: p.windup ? 0 : v, grounded: p.grounded, vy: p.vy, roll: p.roll / HIT.roll, hang: p.hang, grabbed: p.grabbedBy >= 0, grabbing: p.grabbing >= 0, carry: s.holding(p), boarding: s.banana.state === 'BOARDING' && s.holding(p) ? s.banana.boardTicks / 120 : 0, windup: p.windup > 0, throwing: p.throwAnim / 18, work: u === 'handle' ? 'rope' : u === 'pulley' ? 'pulley' : u === 'rescue' ? 'rescue' : '', coconut: p.coconut >= 0 };
+      let yaw = a.yaw, y = a.y; if (p.pushCd > 72 && p.windup === 0 && p.pushCd <= 81) pose.throwing = 0.5;
+      if (this.mode === 'lobby') { const sl = [0, -1, 1, -2, 2, 3][i]; a.x = 1.28 + sl * 0.84; a.z = 34.5 + Math.abs(sl) * 0.35; y = a.y = 0; yaw = -0.25; Object.assign(pose, IDLE_POSE); if (i === set.slot) { pose.result = 'wave'; a.z += 0.55; } }
+      if (this.mode === 'result') this.resultPose(i, pose, a, (yy) => (yaw = yy), (yy) => (y = yy));
+      a.m.root.position.set(a.x, y, a.z); a.m.root.rotation.y = yaw; a.m.root.visible = !(p.dead > 0) && y > -1.9 && !(this.mode === 'play' && i === this.me && this.orbit.dist < 1.25); if (!p.grounded && y < -0.5 && !a.splash && !p.dead) { a.splash = true; this.fx.burst(a.x, -0.5, a.z, 26, '#f4fbf8', { sp: 2.4, up: 5, s: 0.12, g: 11, life: 0.9 }); } if (y > 0) a.splash = false;
+      const d = Math.hypot(camP.x - a.x, camP.z - a.z); a.m.setLayers(Math.round(this.layers * (d < 7 ? 1 : d < 13 ? 0.67 : d < 24 ? 0.45 : 0.28))); a.m.update(dt, pose);
+      const bn = s.holding(p) && this.mode !== 'lobby' || (this.mode === 'result' && s.winner === i); a.banana.visible = bn; a.coco.visible = p.coconut >= 0 && !bn; a.banana.position.set(0, -0.13, 0.05); a.banana.scale.setScalar(1.28); a.banana.rotation.x = -0.12;
+      const lob = this.mode === 'lobby', ring = p.immune > 0 || p.protect > 0; a.immune.visible = ring && !lob && this.mode === 'play' && !p.dead; a.immune.position.set(a.x, y + 0.04, a.z); a.immune.rotation.y += dt * 1.6; a.badge.visible = a.m.root.visible && !lob && this.mode === 'play'; a.badge.position.set(a.x, y + a.m.height + 0.24, a.z); const bs = THREE.MathUtils.clamp(d * 0.045, 0.24, 0.8); a.badge.scale.setScalar(bs);
+      a.bub.visible = p.bubble > 0 && this.mode === 'play' && a.m.root.visible; if (a.bub.visible) { a.bub.position.set(a.x, y + 0.75, a.z); a.bub.scale.setScalar((1 + Math.sin(this.lobbyT * 5) * 0.03) * (p.bubble < 60 && (p.bubble >> 3) % 2 ? 0.92 : 1)); }
+      if (p.boost > 0 && !this.paused && this.mode === 'play' && Math.random() < 0.5) this.fx.burst(a.x, y + 0.2, a.z, 1, '#ff9a5a', { sp: 0.6, up: 0.9, s: 0.1 });
+      a.emo.visible = p.emoteT > 0 && p.emote > 0 && this.mode === 'play' && a.m.root.visible; if (a.emo.visible) { const m = a.emo.material as THREE.SpriteMaterial; m.map = emoTex(p.emote); const u = 1 - p.emoteT / 132, k = Math.min(1, u * 9) * bs * 2.3; a.emo.scale.set(k, k, 1); a.emo.position.set(a.x, y + a.m.height + 0.3 + bs * 1.55 + Math.sin(this.lobbyT * 6) * 0.03, a.z); a.badge.visible = a.badge.visible && true; }
+      a.mark.visible = s.holding(p) && this.mode === 'play' && i !== this.me; a.mark.position.set(a.x - Math.sin(yaw) * 0.45, y + a.m.height + 0.24 + bs * 0.95, a.z - Math.cos(yaw) * 0.45); a.mark.scale.setScalar(bs * 1.05);
+    });
+    this.updateNpc(dt, npcRope);
+    this.pings = this.pings.filter((p) => { p.t -= dt; p.m.children[1].position.y = 1.4 + Math.sin(p.t * 8) * 0.15; p.m.children[0].scale.setScalar(1 + ((3 - p.t) % 1) * 0.5); if (p.t <= 0) this.scene.remove(p.m); return p.t > 0; });
+    this.fx.update(dt); const me = this.actors[this.me], b = s.banana, focus = new V(me.x, me.y, me.z);
+    if (this.mode === 'lobby') { const t = this.lobbyT, asp = this.orbit.cam.aspect, z = asp < 1.4 ? 3 : 0; this.orbit.cam.position.set(-0.9 + Math.sin(t * 0.18) * 0.35, 1.25, 40.5 + z); this.orbit.cam.lookAt(0.55, 1.75, 30); focus.set(1.5, 0, 34); }
+    else if (this.mode === 'play') this.orbit.update(dt || 0.0001, focus, s.world); else this.resultCam(dt);
+    this.island.update(dt, focus, b.returning ? null : new V(L(this.prevBan.x, b.x, k), L(this.prevBan.y, b.y, k), L(this.prevBan.z, b.z, k)), 0, b.owner !== null);
+    for (const o of this.island.palms) { const cr = o.userData.crown as THREE.Mesh, m = cr.material as THREE.MeshStandardMaterial, near = Math.hypot(o.position.x - camP.x, o.position.z - camP.z) < 3.6; m.transparent = near; m.opacity = near ? 0.22 : 1; m.depthWrite = !near; }
+    this.audio.ear = { x: me.x, z: me.z, yaw: this.orbit.yaw }; if (!this.paused) this.audio.tick(); if (this.mode === 'play') { this.orbit.cam.updateMatrixWorld(); this.hud.update(dt, this.ctx()); if (this.pad) { const p = s.players[this.me]; this.pad.face({ use: !!s.findUse(p, this.orbit.yaw), hold: s.holding(p) || p.coconut >= 0 || p.grabbing >= 0, item: p.item && !s.holding(p) ? SNACK_SVG[p.item] : '', fight: s.contest, cd: 0 }); } }
+  }
+
+  /** 구조용 원숭이 두 마리: 튜브를 두르고 헤엄쳐 온다 */
+  private updateNpc(dt: number, on: boolean) {
+    if (on && !this.npcs.length) for (const id of ['AQUA', 'MINT'] as const) { const m = new Monkey(id, 10), r = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.1, 12, 28).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ea7a63', roughness: 0.6 })); r.position.y = 0.48; m.root.add(r); m.root.position.set(id === 'AQUA' ? -15 : 15, 0, 27); this.scene.add(m.root); this.npcs.push(m); }
+    const n = this.match.sim.npc; this.npcs.forEach((m, k) => { m.root.visible = on; if (!on) return; const t = n.kind === 'rope' ? { x: ROPES[n.index].handles[k].x, z: 26.75, y: 0 } : { x: PULLEYS[k].x, z: 5.1, y: 2 }, q = m.root.position, d = Math.hypot(t.x - q.x, t.z - q.z), r = n.travel > 0 ? Math.min(1, dt * 60 / n.travel) : 1; q.x += (t.x - q.x) * r; q.z += (t.z - q.z) * r; q.y = this.match.sim.world.ground(q.x, q.z, 3)?.y ?? t.y; m.root.rotation.y = d > 0.3 ? Math.atan2(t.x - q.x, t.z - q.z) : Math.PI; m.update(dt, { ...IDLE_POSE, speed: d > 0.3 ? 6 : 0, work: n.working ? (n.kind === 'rope' ? 'rope' : 'pulley') : '' }); });
+  }
+
+  againUi() { const b = $<HTMLButtonElement>('#again'), wait = !!this.online && !net.host; b.disabled = wait; b.style.opacity = wait ? '.55' : ''; b.textContent = wait ? '방장을 기다려요' : '다시 하기'; $('#lobby').textContent = this.online ? '방으로' : '로비로'; }
+  // 결과 연출 8초: 바구니 안 표정 2초 → 아래에서 손 흔드는 다섯 3초 → 결과 3초
+  private losers() { return this.actors.map((_, i) => i).filter((i) => i !== this.match.sim.winner); }
+  private resultPose(i: number, pose: PoseInput, a: Actor, yaw: (v: number) => void, y: (v: number) => void) {
+    const w = this.match.sim.winner, t = this.resultT; Object.assign(pose, IDLE_POSE);
+    if (i === w) { pose.result = 'win'; a.x = BALLOON.x; a.z = BALLOON.z + 0.22; y(2.2 + this.island.rise + (this.island.balloon.position.y - 2 - this.island.rise)); yaw(0); return; }
+    const L = this.losers(), n = L.indexOf(i), off = (n - (L.length - 1) / 2) * 1.05; a.x = off; a.z = -42.1 + Math.abs(off) * 0.22; y(2); yaw(w === null ? 0 : Math.PI); pose.result = w === null ? 'lose' : t < 0.4 ? '' : 'wave';
+  }
+  private resultCam(dt: number) {
+    const t = this.resultT, w = this.match.sim.winner, k = dt ? 1 - Math.exp(-dt * 4.5) : 0, bal = this.island.balloon.position;
+    this.island.rise = t < 0.35 ? 0 : (t - 0.35) ** 2 * (w === null ? 0.22 : 0.17); if (this.island.rise > 26) this.island.rise = 26;
+    if (w !== null && t < 2.2) { const f = new V(BALLOON.x, bal.y + 1.18, BALLOON.z); this.orbit.ease(f.clone().add(new V(0.35, 0.16, 1.75)), f, Math.max(k * 1.9, 0.05)); }
+    else if (w === null && t < 2.2) { this.orbit.ease(new V(1.5, 3.6, -38.2), new V(0, bal.y + 0.8, BALLOON.z), k * 1.6); }
+    else if (w !== null && t < 5.2) this.orbit.ease(new V(0.5, bal.y + 1.75, BALLOON.z + 1.25), new V(0, 2.55, -41.4), k * 1.7);
+    else if (w !== null) this.orbit.ease(new V(3.2, 2.7, -31), new V(0, 4.4 + this.island.rise * 0.8, BALLOON.z), k * 1.3); else this.orbit.ease(new V(0.6, 3.25, -37.4), new V(0, 2.75, -43), k);
+    if (t > 5 && !this.shown) { this.shown = true; const s = this.match.sim; $('#result h1').textContent = w === null ? '아무도 못 탔다!' : w === this.me && !this.autoplay ? '혼자 탈출 성공!' : `${this.names[w]} 탈출!`; $('#result p').textContent = `바나나 주인 ${s.stats.ownerChanges}번 바뀜 · 탑승 취소 ${s.stats.boardCancels}번 · 구조 ${s.stats.rescues}번`; $('#awards').innerHTML = awards(s, this.names).map((a) => `<div>${badge(a.slot, CHARS[a.slot])}<b>${a.title}</b><span>${esc(a.slot === this.me ? '나' : this.names[a.slot])}, ${a.why}</span></div>`).join(''); this.againUi(); $('#result').classList.remove('hide'); $('#again').focus({ preventScroll: true }); }
+    if (!this.statsSaved) { this.statsSaved = true; const s = this.match.sim; saveRound({ seed: s.seed, winner: s.winner, reason: s.endReason, seconds: +s.time.toFixed(2), me: this.me, ...s.stats }); }
+  }
+  render() { const c = this.orbit.cam, L = this.island; if (!this.post) { this.renderer.toneMappingExposure = L.exposure; this.renderer.render(this.scene, c); return; }
+    const p = this.post, v = L.sunDir.clone().multiplyScalar(400).add(c.position).project(c), f = new V(); c.getWorldDirection(f); const face = f.dot(L.sunDir), out = Math.max(Math.abs(v.x), Math.abs(v.y)); p.sunScreen.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5); p.shafts = face > 0 ? THREE.MathUtils.smoothstep(face, 0.25, 0.75) * (1 - THREE.MathUtils.smoothstep(out, 1.05, 1.7)) * (0.75 + L.dusk * 0.35) : 0; p.warmth = 0.4 + L.dusk * 0.6; p.bloom = 0.34 + L.dusk * 0.2; p.render(this.scene, c, performance.now() / 1000, L.exposure, L.sun.color); }
+}
+
+// ───────────── 메뉴
+let game: Game; try { game = new Game(); } catch (e) { $('#load').textContent = '이 브라우저에서는 3D를 켤 수 없어요. 하드웨어 가속을 확인해 주세요.'; throw e; }
+const KEYS: [string, string][] = TOUCH ? [['왼쪽 화면', '끌어서 이동'], ['오른쪽 빈 곳', '끌어서 시점'], ['큰 화살표', '점프, 잡혔을 때 탈출'], ['동그라미', '빨개지면 누르기: 줄·줍기·탑승'], ['밀기', '들고 있으면 던지기로 바뀜'], ['손바닥', '꾹 눌러 잡기, 이어서 던지기'], ['간식 칸', '주운 간식 쓰기'], ['핀', '여기로 와! 핑']] : [['W A S D', '이동'], ['마우스', '시점 (방향키도 가능)'], ['Space', '점프'], ['E', '줄·도르래·구조·줍기·탑승'], ['좌클릭', '밀기 / 들고 있으면 던지기'], ['우클릭', '잡아당기기, 이어서 좌클릭으로 던지기'], ['R', '간식 쓰기'], ['1 2 3 4', '감정 표현'], ['Q', '여기로 와! 핑'], ['Esc · P', '멈춤']];
+$('#keys').innerHTML = KEYS.map(([k, v]) => `<div><span class="key">${k}</span><span>${v}</span></div>`).join('') + (TOUCH ? '' : '<div><span class="key">패드</span><span>A 점프, X 행동, RT/LT 밀기·잡기, B 간식, Y 핑</span></div>');
+function settingsUi() {
+  const row = (l: string, c: string) => `<label><span>${l}</span>${c}</label>`, rng = (id: string, v: number, max = 1, min = 0) => `<input type="range" id="${id}" min="${min}" max="${max}" step="0.05" value="${v}">`, chk = (id: string, v: boolean) => `<input type="checkbox" id="${id}" ${v ? 'checked' : ''}>`;
+  $('#set').innerHTML = row('시점 감도', rng('s-sens', set.sens, 2.5, 0.2)) + row('수직 반전', chk('s-inv', set.invertY)) + row('화면 흔들림', chk('s-shake', set.shake)) + row('고대비', chk('s-hc', set.contrast)) + row('방향 자막', chk('s-cap', set.captions)) + row('화질', `<select id="s-q"><option value="auto">자동</option><option value="high">높음</option><option value="low">가볍게</option></select>`) + row('전체 음소거', chk('s-mute', set.vol.mute)) + (['Master', 'Music', 'Ambience', 'SFX', 'Voice', 'UI'] as const).map((b) => row({ Master: '전체 음량', Music: '음악', Ambience: '배경음', SFX: '효과음', Voice: '목소리', UI: '안내음' }[b], rng('v-' + b, set.vol[b]))).join('');
+  $<HTMLSelectElement>('#s-q').value = set.quality;
+  $('#set').oninput = (e) => { const t = e.target as HTMLInputElement, n = +t.value; if (t.id === 's-sens') set.sens = n; else if (t.id === 's-inv') set.invertY = t.checked; else if (t.id === 's-shake') set.shake = t.checked; else if (t.id === 's-hc') set.contrast = t.checked; else if (t.id === 's-cap') set.captions = t.checked; else if (t.id === 's-mute') set.vol.mute = t.checked; else if (t.id === 's-q') { set.quality = t.value as typeof set.quality; game.tune(); game.resize(); } else if (t.id.startsWith('v-')) (set.vol as unknown as Record<string, number>)[t.id.slice(2)] = n; game.audio.apply(); saveSettings(set); };
+}
+function pickUi() { $('#pick').innerHTML = CHARS.map((c, i) => `<button data-s="${i}" aria-pressed="${i === set.slot}">${badge(i, c)}${NAMES[c]}</button>`).join(''); }
+$('#pick').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; set.slot = +b.dataset.s!; saveSettings(set); game.audio.unlock(); game.audio.ui(); pickUi(); };
+/** 휴대폰: 전체 화면과 가로 고정을 시도한다. 막힌 기기는 회전 안내로 대신한다 */
+const wide = () => { if (!TOUCH) return; try { void document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); } catch { /* 지원하지 않는 기기 */ } };
+const intro = new Intro(TOUCH);
+/** 영상이 도는 동안 게임 소리와 3D 그리기를 멈춘다 */
+const film = async () => { game.cine = true; game.audio.suspend(); await intro.play(set.vol.mute ? 0 : Math.min(1, set.vol.Master * 1.15)); game.cine = false; };
+$('#start').onclick = async () => { wide(); game.audio.unlock(); if (!intro.seen) await film(); game.start(); };
+$('#film').onclick = async () => { wide(); game.audio.unlock(); await film(); game.audio.resume(false); }; $('#mbtn').onclick = () => game.pause();
+$('#again').onclick = () => { if (game.online) { if (net.host) net.say({ t: 'start' }); } else game.start(); }; $('#lobby').onclick = () => { const on = !!game.online; game.lobby(); if (on && net.room) roomUi(); };
+$('#emo').innerHTML = EMOTE_SVG.slice(1).map((v, i) => `<button data-e="${i + 1}" aria-label="감정 표현 ${i + 1}">${v}</button>`).join(''); $('#emo').onpointerdown = (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) { e.preventDefault(); e.stopPropagation(); game.human.emoteTap = +b.dataset.e!; } };
+
+// ───────────── 온라인
+const nn = $<HTMLInputElement>('#nname'), nc = $<HTMLInputElement>('#ncode'), why = (t: string) => ($('#nwhy').textContent = t);
+const invite = () => location.origin + location.pathname + '?room=' + net.room!.code;
+function netUi(on = true) { $('#net').classList.toggle('hide', !on); $('#title').classList.toggle('hide', on || game.mode !== 'lobby'); $('#n1').classList.toggle('hide', !!net.room); $('#n2').classList.toggle('hide', !net.room); }
+function roomUi() {
+  const r = net.room; if (!r) return; if (game.mode === 'result') game.againUi(); if (game.mode !== 'lobby') { game.names = CHARS.map((c, i) => r.seats.find((q) => q.slot === i)?.name ?? NAMES[c] + ' 봇'); return; }
+  netUi(); $('#code').textContent = r.code; $('#seats').innerHTML = CHARS.map((c, i) => { const s = r.seats.find((q) => q.slot === i); return `<button data-s="${i}" class="${s ? (i === r.you ? 'me' : '') : 'bot'}">${badge(i, c)}<span>${s ? esc(s.name) : '빈자리'}<small>${s ? (s.host ? '방장' : '준비됨') : '봇이 채워요'}</small></span></button>`; }).join('');
+  const h = net.host; $('#ngo').classList.toggle('hide', !h); $('#nnote').textContent = h ? (r.seats.length > 1 ? `${r.seats.length}명 모였어요` : '친구를 기다리거나 바로 시작해요') : r.phase === 'play' ? '경기 중이에요' : '방장이 시작하면 열려요'; if (set.slot !== r.you) { set.slot = r.you; saveSettings(set); pickUi(); }
+}
+$('#online').onclick = async () => { game.audio.unlock(); if (!intro.seen) { await film(); game.audio.resume(false); } why(''); nn.value = set.name; netUi(); };
+$('#nback').onclick = () => { net.leave(); netUi(false); }; $('#nleave').onclick = () => { net.leave(); netUi(false); why(''); };
+const enter = (t: 'create' | 'quick' | 'join') => { const name = nn.value.trim(); if (!name) { why('이름을 먼저 적어 주세요'); nn.focus(); return; } if (t === 'join' && nc.value.trim().length < 5) { why('방 코드 5자리를 적어 주세요'); nc.focus(); return; } set.name = name; saveSettings(set); game.audio.unlock(); void net.go(t, name, set.slot, t === 'join' ? nc.value.trim() : ''); };
+$('#nmake').onclick = () => enter('create'); $('#nquick').onclick = () => enter('quick'); $('#njoin').onclick = () => enter('join'); nc.onkeydown = (e) => { if (e.key === 'Enter') enter('join'); };
+$('#ngo').onclick = () => { wide(); net.say({ t: 'start' }); }; $('#seats').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) net.say({ t: 'slot', slot: +b.dataset.s! }); };
+$('#nlink').onclick = () => { const b = $('#nlink'), done = (t: string) => { b.textContent = t; setTimeout(() => (b.textContent = '초대 링크 복사'), 1800); }; navigator.clipboard?.writeText(invite()).then(() => done('복사했어요')).catch(() => done(net.room!.code)); };
+net.onState = (s, m) => { document.querySelectorAll<HTMLButtonElement>('#nmake,#nquick,#njoin').forEach((b) => (b.disabled = s === 'finding' || s === 'joining')); if (s === 'finding') why('서버를 깨우는 중… 처음엔 10초쯤 걸려요'); else if (s === 'joining') why('들어가는 중…'); else if (s === 'retry') { why('다시 연결하는 중…'); if (game.mode === 'play') game.hud.toast('다시 연결하는 중…', 2); } else if (s === 'off') { why(m ?? ''); if (game.online) game.lobby(); netUi(); } else why(''); };
+net.onRoom = roomUi; net.onBegin = (seed, round) => game.begin(seed, round);
+if (!NetClient.available()) $('#online').classList.add('hide');
+$('#help').onclick = () => { game.audio.unlock(); $('#ptitle').textContent = '조작과 설정'; $('#resume').textContent = '닫기'; $('#quit').classList.add('hide'); $('#pause').classList.remove('hide'); $('#resume').focus({ preventScroll: true }); };
+$('#resume').onclick = () => game.resume(); $('#quit').onclick = () => { game.paused = false; game.audio.resume(false); net.leave(); game.lobby(); };
+pickUi(); settingsUi();
+
+const q = new URLSearchParams(location.search);
+if (q.get('room') && NetClient.available()) setTimeout(() => { nc.value = q.get('room')!.slice(0, 5).toUpperCase(); nn.value = set.name; netUi(); why(set.name ? '코드로 들어가기를 눌러 주세요' : '이름을 적고 코드로 들어가기를 눌러 주세요'); }, 400);
+setTimeout(() => {
+  game.lobby(); $('#load').classList.add('hide'); setTimeout(() => intro.warm(), 600);
+  // 개발용 입구. 빌드에는 들어가지 않는다: ?dev=p0, &auto=1, &seed=3
+  if (import.meta.env.DEV) { Object.assign(window, { game, set, T, net, intro }); if (q.has('auto')) game.autoplay = true; if (q.get('dev') === 'p0') game.start('p0', +(q.get('seed') ?? 1)); else if (q.get('dev') === 'play') game.start('normal', +(q.get('seed') ?? 1)); }
+  const loop = (t: number) => { requestAnimationFrame(loop); if (!game.manual && !game.cine) game.frame(t); }; requestAnimationFrame(loop);
+}, 30);
+export type { Cmd };

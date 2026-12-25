@@ -1,0 +1,50 @@
+import type { Controller } from '../bots/bot';
+import type { Simulation } from '../sim/sim';
+import { IDLE, type Cmd } from '../sim/types';
+import type { OrbitCam } from '../render/camera';
+import type { Settings } from './settings';
+import type { TouchPad } from './touch';
+import { HIT, ITEM } from '../sim/config';
+
+/** 키보드·마우스와 패드를 Cmd로 바꾼다. 틱 사이에 눌렀다 뗀 입력도 한 번은 전달한다 */
+export class HumanController implements Controller {
+  readonly kind = 'human' as const; enabled = false; device: 'key' | 'pad' | 'touch' = 'key'; touch: TouchPad | null = null; emoteTap = 0; locked = false; onPause = () => {}; forced: Partial<Cmd> | null = null;
+  private keys = new Set<string>(); private latch = new Set<string>(); private ac = new AbortController(); private padPrev: boolean[] = [];
+  constructor(private el: HTMLElement, private cam: OrbitCam, private set: Settings) {
+    const o = { signal: this.ac.signal };
+    addEventListener('keydown', (e) => { if (!this.enabled) return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyP' || (e.code === 'Escape' && !this.locked)) return this.onPause(); this.device = 'key'; this.down(e.code); }, o);
+    addEventListener('keyup', (e) => this.keys.delete(e.code), o); addEventListener('blur', () => this.clear(), o);
+    el.addEventListener('mousedown', (e) => { if (!this.enabled) return; this.device = 'key'; if (!this.locked) this.lock(); this.down('M' + e.button); }, o);
+    addEventListener('mouseup', (e) => this.keys.delete('M' + e.button), o); el.addEventListener('contextmenu', (e) => e.preventDefault(), o);
+    addEventListener('mousemove', (e) => { if (!this.enabled || Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) return; /* 포인터 잠금 중 간혹 튀는 값은 버린다 */ const k = 0.0024 * this.set.sens; cam.look(e.movementX * k, e.movementY * k * (this.set.invertY ? -1 : 1)); }, o);
+    document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = document.pointerLockElement === el; if (was && !this.locked && this.enabled) this.onPause(); }, o);
+    document.addEventListener('pointerlockerror', () => { this.locked = false; }, o);
+  }
+  lock() { if (this.touch) return; try { const r = this.el.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* 잠금이 막힌 환경에서는 마우스 이동량과 방향키로 돌린다 */ } }
+  unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+  private down(c: string) { this.keys.add(c); this.latch.add(c); }
+  clear() { this.keys.clear(); this.latch.clear(); this.touch?.clear(); }
+  dispose() { this.ac.abort(); this.unlock(); }
+
+  /** 화면 주기마다: 방향키 시점과 패드 */
+  frame(dt: number) {
+    if (!this.enabled) return; const k = this.keys, s = 2.4 * dt; if (k.has('ArrowLeft')) this.cam.look(-s, 0); if (k.has('ArrowRight')) this.cam.look(s, 0); if (k.has('ArrowUp')) this.cam.look(0, -s * 0.6); if (k.has('ArrowDown')) this.cam.look(0, s * 0.6);
+    const p = this.pad(); if (!p) return; const dz = (v: number) => (Math.abs(v) < 0.16 ? 0 : v), rx = dz(p.axes[2] ?? 0), ry = dz(p.axes[3] ?? 0); if (rx || ry) { this.device = 'pad'; this.cam.look(rx * 3 * dt * this.set.sens, ry * 1.8 * dt * this.set.sens * (this.set.invertY ? -1 : 1)); }
+    p.buttons.forEach((b, i) => { if (b.pressed && !this.padPrev[i]) { this.device = 'pad'; this.latch.add('P' + i); if (i === 9) this.onPause(); } this.padPrev[i] = b.pressed; });
+  }
+  private pad() { try { return [...(navigator.getGamepads?.() ?? [])].find((g) => g && g.connected && g.mapping === 'standard') ?? null; } catch { return null; } }
+  cmd(s: Simulation, slot: number): Cmd {
+    if (!this.enabled) { this.latch.clear(); this.touch?.latch.clear(); return { ...IDLE, aim: this.cam.yaw, ...this.forced }; }
+    const k = this.keys, L = this.latch, p = this.pad(), on = (...c: string[]) => c.some((x) => k.has(x) || L.has(x)), pb = (i: number) => !!p?.buttons[i]?.pressed || L.has('P' + i);
+    let x = (on('KeyD') ? 1 : 0) - (on('KeyA') ? 1 : 0), y = (on('KeyW') ? 1 : 0) - (on('KeyS') ? 1 : 0); if (p) { const ax = p.axes[0], ay = p.axes[1]; if (Math.hypot(ax, ay) > 0.18) { x = ax; y = -ay; this.device = 'pad'; } }
+    const t = this.touch, tb = (b: 'jump' | 'use' | 'attack' | 'grab' | 'item' | 'ping') => !!t && (t.held.has(b) || t.latch.has(b)); if (t && (t.x || t.y)) { x = t.x; y = t.y; }
+    const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } const a = this.cam.yaw, fx = Math.sin(a), fz = Math.cos(a);
+    const c: Cmd = { mx: fx * y - fz * x, mz: fz * y + fx * x, aim: a, jump: on('Space') || pb(0), use: on('KeyE') || pb(2), attack: on('M0') || pb(7), grab: on('M2') || pb(6), ping: on('KeyQ') || pb(3), item: on('KeyR') || pb(1), emote: on('Digit1') || pb(12) ? 1 : on('Digit2') || pb(15) ? 2 : on('Digit3') || pb(13) ? 3 : on('Digit4') || pb(14) ? 4 : 0 };
+    const em = this.emoteTap; this.emoteTap = 0; if (em) c.emote = em;
+    if (t) { // 터치는 조준이 어려워 가까운 상대 쪽으로 돌려 준다
+      this.device = 'touch'; c.jump ||= tb('jump'); c.use ||= tb('use'); c.attack ||= tb('attack'); c.grab ||= tb('grab'); c.item ||= tb('item'); c.ping ||= tb('ping'); t.latch.clear(); const p = s.players[slot];
+      if (c.attack || c.grab || c.item) { const reach = c.item && p.item === ITEM.nut ? 9 : HIT.pushRange + 1.1; let best = 1e9; c.aim = l > 0.2 ? Math.atan2(c.mx, c.mz) : p.yaw; if (!s.holding(p)) for (const o of s.players) { const d = Math.hypot(o.x - p.x, o.z - p.z); if (o === p || d > reach || !s.vulnerable(o)) continue; const w = d - (s.banana.owner === o.slot ? 4 : 0); if (w < best) { best = w; c.aim = Math.atan2(o.x - p.x, o.z - p.z); } } else if (l < 0.2) c.aim = a; }
+    }
+    L.clear(); return { ...c, ...this.forced };
+  }
+}

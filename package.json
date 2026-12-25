@@ -1,0 +1,31 @@
+{
+  "name": "golden-banana",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && node tools/bundle-server.mjs && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "sim": "vitest run --config vitest.soak.config.ts",
+    "server": "node tools/bundle-server.mjs --run",
+    "bundle": "node tools/bundle-server.mjs"
+  },
+  "dependencies": {
+    "@vercel/sandbox": "^5.4.1",
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
+    "@vercel/node": "^44.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}

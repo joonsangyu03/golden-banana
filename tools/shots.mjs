@@ -1,0 +1,4 @@
+// 시뮬레이션 시간을 직접 넘기며 필요한 장면만 그린다
+import { open } from './pw.mjs';
+const [q, ...rest] = process.argv.slice(2), { b, p } = await open('http://localhost:5173/?' + q); await p.waitForFunction('window.game && game.match', null, { timeout: 90000 }); await p.evaluate(() => { game.manual = true; });
+for (const j of rest) { const i = j.indexOf(':'), name = j.slice(0, i), code = j.slice(i + 1); const r = await p.evaluate((c) => { const run = (s) => { for (let i = 0; i < s * 60; i++) { game.advance(1 / 60 + 1e-6); if (game.match.sim.ended && !window.__go) break; } }; const until = (f, m = 400) => { let n = 0; while (!f(game.match.sim) && n++ < m * 60) game.advance(1 / 60 + 1e-6); return n / 60; }; const o = eval(c); game.advance(0); game.render(); return typeof o === 'object' ? JSON.stringify(o) : String(o); }, code); await p.screenshot({ path: `shots/${name}.png`, timeout: 180000 }); console.log(name, r); } await b.close();

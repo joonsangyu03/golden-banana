@@ -1,0 +1,4 @@
+import { createRequire } from 'module'; const { chromium } = createRequire('/opt/npm-tools/node_modules/')('playwright');
+export const launch = () => chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+export const page = async (b, url, o = {}) => { const c = await b.newContext({ viewport: { width: 1280, height: 720 }, ...o }), p = await c.newPage(); p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !m.text().includes('GPU stall')) console.log('[' + m.type() + ']', m.text().slice(0, 400)); }); p.on('pageerror', (e) => console.log('[pageerror]', e.message, e.stack?.split('\n')[1])); await p.goto(url); return p; };
+export const open = async (url, w = 1280, h = 720) => { const b = await launch(), p = await page(b, url, { viewport: { width: w, height: h } }); return { b, p }; };
