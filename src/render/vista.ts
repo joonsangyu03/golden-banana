@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { MODES, teamOf, type GameMode } from '../sim/config';
 import type { CharId } from '../sim/types';
 import { IDLE_POSE, Monkey } from './monkey';
+import { Paper } from '../open/cast';
 import { Hand } from './arms';
 import { balloon, palm, rock, smoothBall } from './props';
 
@@ -126,10 +127,13 @@ export class Vista {
     this.spots[this.me] = [cx, 0.55, 0]; crew.forEach((i, k) => { const s = crew.length === 1 ? 1 : k ? 1 : -1; this.spots[i] = [cx + s * (tall ? 0.84 : 1.12), -0.35, -s * 0.24]; }); if (crew.length === 1) { this.spots[this.me] = [cx - 0.42, 0.45, 0.1]; this.spots[crew[0]] = [cx + 0.5, -0.1, -0.16]; }
     this.monkeys.forEach((m, i) => m.scarf(half ? ['#d9604a', '#2f7f82'][teamOf(i, this.mode)] : null));
   }
+  /** 참이면 둔갑한 두 주인공, 거짓이면 시합에 나갈 원숭이들 */
+  trek = false; who: 'maru' | 'miho' = 'maru'; private papers: Paper[] = [];
   wave() { this.hello = 2.2; }
   update(dt: number) {
     const c = this.cam, tall = c.aspect < 0.8, key = [this.mode, this.me, tall].join(); if (key !== this.key) { this.key = key; this.arrange(tall); } this.t += dt; const t = (this.uT.value = this.t); if (this.low && this.n++ % 8 === 0) this.key3.shadow.needsUpdate = true; this.hello = Math.max(0, this.hello - dt);
-    this.monkeys.forEach((m, i) => { const s = this.spots[i]; m.root.visible = !!s; if (!s) return; m.root.position.set(s[0], 0, s[1]); m.root.rotation.y = s[2]; m.setLayers(this.low ? 9 : i === this.me ? 18 : 15); const w = i === this.me && this.hello > 0 ? 0 : s[2] > 0 ? 3 : i === this.me ? 1 : 4; this.hands[i].set(w, 0); m.update(dt, { ...IDLE_POSE, weapon: w, result: i === this.me && this.hello > 0 ? 'wave' : '', lookSide: s[2] ? -Math.sign(s[2]) * 0.3 : 0 }); });
+    this.monkeys.forEach((m, i) => { const s = this.spots[i]; m.root.visible = !!s && !this.trek; if (!m.root.visible || !s) return; m.root.position.set(s[0], 0, s[1]); m.root.rotation.y = s[2]; m.setLayers(this.low ? 9 : i === this.me ? 18 : 15); const w = i === this.me && this.hello > 0 ? 0 : s[2] > 0 ? 3 : i === this.me ? 1 : 4; this.hands[i].set(w, 0); m.update(dt, { ...IDLE_POSE, weapon: w, result: i === this.me && this.hello > 0 ? 'wave' : '', lookSide: s[2] ? -Math.sign(s[2]) * 0.3 : 0 }); });
+    if (this.trek && !this.papers.length) for (const w of ['maru', 'miho'] as const) { const p = new Paper(w); p.root.scale.setScalar(tall ? 0.82 : 0.94); this.scene.add(p.root); this.papers.push(p); } this.papers.forEach((p, i) => { p.root.visible = this.trek; const me = (i === 0) === (this.who === 'maru'); p.root.position.set((i ? 1 : -1) * (tall ? 0.62 : 0.82) + (tall ? 0 : 0.1), 0, me ? 0.7 : -0.1); p.update(dt, { yaw: 0, cam: Math.PI, speed: 0, ground: true, roll: 0, swing: 0, hurt: 0, vy: 0 }); });
     this.balloons.forEach((b) => { b.g.position.y = b.y + Math.sin(t * 0.32 + b.s) * 0.5; b.g.rotation.y += dt * 0.04; }); this.mist.forEach((m, i) => { m.position.x = m.userData.x + Math.sin(t * 0.07 + i) * 2.4; }); this.sky.rotation.y = Math.sin(t * 0.011) * 0.05;
     for (const { l, b } of this.lamps) l.intensity = b * (0.92 + 0.06 * Math.sin(t * 8.1 + l.position.x) + 0.04 * Math.sin(t * 14.7)); this.shafts.forEach((m, i) => { (m.material as THREE.MeshBasicMaterial).opacity = m.userData.o * (tall ? 0.35 : 0.7) * (0.75 + 0.25 * Math.sin(t * 0.23 + i * 2)); });
     if (!this.low) this.flags.forEach((f) => { const p = f.geometry.attributes.position, b = f.userData.b as Float32Array; for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(b[i * 3] * 5 - t * 5 + f.userData.s) * 0.13 * b[i * 3]); p.needsUpdate = true; });

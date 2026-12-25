@@ -94,3 +94,11 @@ npm run build    # dist/index.html 한 파일. 더블클릭으로도 열린다
 - 원숭이 3종: 감독 시트를 보고 코드로 조각한 모델. 정식 모델이 오면 `src/render/monkey.ts`의 `Monkey`를 바꾼다.
 - 모든 소리: 코드 합성 임시음. `docs/AUDIO.md` 참조.
 - 화면 문구를 바꾸면 `tools/fonts.py`로 글꼴을 다시 줄인다.
+
+## 오픈월드 「둔갑한 두 원숭이의 여행」
+
+- 첫 화면의 여행으로 들어간다. 원숭이 시합은 황금 바나나를 버는 곳이다(첫 화면의 시합, 또는 사공 두리).
+- `src/open/`: `eco.ts` 재화·확률·상점·저장, `story.ts` 이야기와 퀘스트, `land.ts` 땅과 장애물, `trek.ts` 판정(화면 없이 시험), `world.ts` 풍경, `cast.ts` 인물과 기계, `art.ts` 그림 화면, `open.ts` 조작과 화면.
+- 기록은 이 브라우저의 `localStorage`에만 남는다. 서버로 보내지 않는다.
+- 시험: `npm test`(봇이 마루와 미호로 이야기를 끝까지 걷는다), `node tools/trek.mjs`(진짜 키 입력), `node tools/trek.mjs p`(세로 휴대폰), `node tools/land.mjs`(풍경 촬영).
+- 주인공 시트는 `python3 tools/sprites.py 마루.png 미호.png`, 붓글씨 글자는 `tools/brush.txt`에 더하고 `tools/fonts.py`.

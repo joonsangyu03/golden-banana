@@ -32,7 +32,7 @@ export function height(x: number, z: number) {
   { const d = near(CORE, x, z), k = 1 - sm(18, 40, d); y += (5 - y) * k; }
   { const k = 1 - sm(3, 7, near(TREE, x, z)); y += (3.4 - y) * k * 0.7; }
   { const d = near(POND, x, z); y += (0.2 - y) * (1 - sm(POND.r - 1, POND.r + 4, d)); if (d < POND.r) y -= (1 - (d / POND.r) ** 2) * 1.5; }
-  { const d = near(WORLD, x, z); y += Math.max(0, d - WORLD.r + 4) ** 1.4 * 0.7; } return y;
+  { const d = near(WORLD, x, z); const k = Math.max(0, Math.min(1, (d - WORLD.r + 4) / 22)); y += k * k * (5 + 12 * fbm(x * 0.045, z * 0.045)); } return y;
 }
 export const WATER = 0.05;
 export interface Solid { x: number; z: number; hx: number; hz: number; round: boolean; h: number; kind: string; seed: number; yaw: number }

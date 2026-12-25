@@ -4,6 +4,7 @@ import { IDLE, type Cmd } from '../sim/types';
 import type { OrbitCam } from '../render/camera';
 import type { Settings } from './settings';
 import type { TouchPad } from './touch';
+import { REST, type In } from '../open/trek';
 import { ARMS, HIT, ITEM, WEAPON } from '../sim/config';
 
 /** 키보드·마우스와 패드를 Cmd로 바꾼다. 틱 사이에 눌렀다 뗀 입력도 한 번은 전달한다 */
@@ -33,6 +34,12 @@ export class HumanController implements Controller {
     p.buttons.forEach((b, i) => { if (b.pressed && !this.padPrev[i]) { this.device = 'pad'; this.latch.add('P' + i); if (i === 9) this.onPause(); } this.padPrev[i] = b.pressed; });
   }
   private pad() { try { return [...(navigator.getGamepads?.() ?? [])].find((g) => g && g.connected && g.mapping === 'standard') ?? null; } catch { return null; } }
+  /** 오픈월드 입력 */
+  trek(): In {
+    const k = this.keys, L = this.latch, p = this.pad(), aim = this.cam.yaw; if (!this.enabled) { L.clear(); this.touch?.latch.clear(); return { ...REST, aim }; }
+    const on = (...c: string[]) => c.some((x) => k.has(x) || L.has(x)), once = (...c: string[]) => c.some((x) => L.has(x)), t = this.touch, tb = (b: 'jump' | 'use' | 'attack' | 'grab' | 'item' | 'ping', hold = false) => !!t && (t.latch.has(b) || (hold && t.held.has(b))); let x = (on('KeyD') ? 1 : 0) - (on('KeyA') ? 1 : 0), y = (on('KeyW') ? 1 : 0) - (on('KeyS') ? 1 : 0); if (p && Math.hypot(p.axes[0], p.axes[1]) > 0.18) { x = p.axes[0]; y = -p.axes[1]; this.device = 'pad'; } if (t && (t.x || t.y)) { x = t.x; y = t.y; }
+    const s = Math.sin(aim), c = Math.cos(aim), o: In = { x: -x * c + y * s, z: x * s + y * c, aim, jump: once('Space', 'P0') || tb('jump'), attack: on('M0', 'KeyJ', 'P7') || !!p?.buttons[7]?.pressed || tb('attack', true), skill: once('M2', 'KeyQ', 'P6') || tb('grab'), roll: once('ShiftLeft', 'ShiftRight', 'P1') || tb('ping'), use: once('KeyE', 'P2') || tb('use'), eat: once('KeyF', 'P3') || tb('item'), rice: once('Digit1', 'P14'), shock: once('Digit2', 'P15') }; L.clear(); t?.latch.clear(); return o;
+  }
   cmd(s: Simulation, slot: number): Cmd {
     if (!this.enabled) { this.latch.clear(); this.touch?.latch.clear(); return { ...IDLE, aim: this.cam.yaw, ...this.forced }; }
     const k = this.keys, L = this.latch, p = this.pad(), on = (...c: string[]) => c.some((x) => k.has(x) || L.has(x)), pb = (i: number) => !!p?.buttons[i]?.pressed || L.has('P' + i);

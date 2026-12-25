@@ -12,7 +12,7 @@ const PENTA = [0, 2, 4, 7, 9];
 export class GameAudio {
   ctx: AudioContext | null = null; log: { t: number; id: string; prio: number }[] = [];
   private bus = {} as Record<Bus, GainNode>; private master!: GainNode; private duck!: GainNode; private noise!: AudioBuffer; private voices: Voice[] = []; private seen = new Set<string>(); private lastHit = -1; private lastVar = new Map<string, number>();
-  private burner: { g: GainNode; f: BiquadFilterNode; src: AudioBufferSourceNode } | null = null; private sea: { src: AudioBufferSourceNode; g: GainNode } | null = null; private musicOn = false; private mode: 'coop' | 'contest' | 'board' | 'off' = 'off'; private beat = 0; private next = 0; private boarding = false; private silentUntil = 0;
+  private burner: { g: GainNode; f: BiquadFilterNode; src: AudioBufferSourceNode } | null = null; private sea: { src: AudioBufferSourceNode; g: GainNode } | null = null; private musicOn = false; private mode: 'coop' | 'contest' | 'board' | 'eden' | 'dark' | 'off' = 'off'; private beat = 0; private next = 0; private boarding = false; private silentUntil = 0;
   ear = { x: 0, z: 0, yaw: 0 };
   constructor(public vol: Volumes) {}
 
@@ -94,6 +94,19 @@ export class GameAudio {
     else if (ch === 'MINT') { this.hiss(o, 620 * p, 300 * p, 2.4, 0.45, 0.6, 0, 'bandpass', 0.07); this.tone(o, 165 * p, 112 * p, 0.38, 0.2, 'triangle', 0, 0.05); }
     else for (let i = 0; i < 2; i++) { this.tone(o, 430 * p * (1 + i * 0.12), 330 * p, 0.1, 0.2, 'triangle', i * 0.14, 0.015); this.hiss(o, 1500, 1000, 3, 0.09, 0.22, i * 0.14); }
   }
+  /** 오픈월드 소리 */
+  trek(t: string, x: number, z: number, n = 0) {
+    this.rec('trek.' + t, 1); const P = { x, z }, big = ['tower', 'quest', 'bossdown', 'dawn', 'veil', 'down', 'boss', 'place'].includes(t), o = this.out(big || t === 'peel' ? null : P, 'SFX', big ? 3 : 2, big ? 3 : 0.9); if (!o) return; const v = this.vary(t), chord = (b: number, ns: number[], d: number, vol: number, gap: number, ty: OscillatorType = 'triangle') => ns.forEach((k, i) => { const f = b * 2 ** (k / 12); this.tone(o, f, f, d, vol, ty, i * gap); });
+    switch (t) {
+      case 'swing': case 'whirl': this.hiss(o, 700 + v * 90, 2600, 1.6, t === 'whirl' ? 0.45 : 0.17, 0.5); break; case 'orb': this.tone(o, 880 + v * 60, 1500, 0.14, 0.16, 'sine'); this.tone(o, 1760, 2400, 0.1, 0.06); break; case 'foxfire': [0, 1, 2, 3, 4].forEach((i) => this.hiss(o, 500, 1900, 2, 0.22, 0.25, i * 0.06)); break;
+      case 'hit': this.metal(o, 300 + v * 40, 0.18, 0.2); this.hiss(o, 1800, 600, 1, 0.08, 0.4); break; case 'kill': this.hiss(o, 2600, 200, 0.8, 0.4, 0.7); this.metal(o, 210, 0.5, 0.26); this.tone(o, 420, 60, 0.35, 0.3, 'square'); break; case 'zap': this.tone(o, 1300, 380, 0.16, 0.16, 'sawtooth'); break; case 'wind': this.tone(o, 420, 900, 0.45, 0.12, 'sawtooth', 0, 0.1); break; case 'spot': this.tone(o, 980, 980, 0.07, 0.2, 'square'); this.tone(o, 1300, 1300, 0.09, 0.2, 'square', 0.1); break;
+      case 'slam': this.tone(o, 120, 34, 0.5, 0.9); this.hiss(o, 400, 90, 0.8, 0.5, 0.7); break; case 'beam': this.tone(o, 90, 190, 3.6, 0.22, 'sawtooth', 0, 0.8); break; case 'hurt': this.tone(o, 330, 130, 0.25, 0.4, 'triangle'); this.hiss(o, 900, 300, 1, 0.16, 0.5); break; case 'down': chord(262, [7, 4, 0, -5], 0.7, 0.22, 0.24); break;
+      case 'roll': this.hiss(o, 420, 1300, 1.2, 0.2, 0.36); break; case 'jump': this.tone(o, 260, 420, 0.1, 0.12); break; case 'land': this.hiss(o, 420, 160, 0.9, 0.12, 0.36); break; case 'step': this.hiss(o, 380 + v * 60, 180, 0.9, 0.06, 0.13); break; case 'eat': case 'heal': case 'rest': chord(523, [0, 4, 7], 0.3, 0.16, 0.07); break; case 'charm': case 'shock': this.hiss(o, 3000, 900, 3, 0.4, 0.6); chord(700, [0, 7], 0.3, 0.15, 0.05, 'square'); break;
+      case 'scrap': this.metal(o, 900 + v * 90, 0.2, 0.12); break; case 'part': case 'switch': case 'log': case 'kid': case 'catch': case 'sidedone': chord(587, [0, 5, 9, 12], 0.4, 0.17, 0.08); break; case 'cast': this.hiss(o, 600, 2200, 2, 0.22, 0.25); this.hiss(o, 900, 300, 1, 0.2, 0.3, 0.42); break; case 'bite': this.hiss(o, 500, 900, 1, 0.2, 0.6); this.tone(o, 900, 900, 0.1, 0.3, 'square'); break; case 'no': case 'miss': this.tone(o, 240, 190, 0.18, 0.2, 'triangle'); break;
+      case 'quest': chord(392, [0, 4, 7, 12, 16], 0.8, 0.15, 0.09); break; case 'veil': if (n) chord(523, [0, 7, 12], 0.5, 0.18, 0.06); else { this.tone(o, 600, 90, 0.6, 0.35, 'sawtooth'); this.hiss(o, 2000, 200, 1, 0.5, 0.5); } break; case 'place': chord(n ? 196 : 262, n ? [0, 7, 14] : [0, 3, 6], 1.6, 0.11, 0.16); break; case 'boss': chord(65, [0, 1, 6], 2.4, 0.5, 0.3, 'sawtooth'); break;
+      case 'tower': case 'dawn': case 'bossdown': chord(196, [0, 7, 12, 16, 19, 24, 28], 2.2, 0.16, 0.13); this.hiss(o, 300, 3000, 0.8, 1.6, 0.4, 0, 'bandpass', 0.8); break; case 'peel': this.hiss(o, 700, 2400, 3, 0.3, 0.5); chord(523, n >= 50 ? [0, 4, 7, 12, 16, 19, 24, 28] : n >= 15 ? [0, 4, 7, 12, 16] : n >= 8 ? [0, 4, 7, 12] : [0, 7], 0.6, 0.18, 0.08); break;
+    }
+  }
   ui() { const o = this.out(null, 'UI', 1, 0.2); if (o) this.tone(o, 620, 700, 0.08, 0.22, 'triangle'); }
   count(last: boolean) { const o = this.out(null, 'UI', 2, 0.6); if (o) this.tone(o, last ? 784 : 523, last ? 784 : 523, last ? 0.5 : 0.18, 0.35, 'triangle'); }
 
@@ -113,7 +126,9 @@ export class GameAudio {
     while (this.next < t + 0.2) {
       const sp = this.mode === 'coop' ? 0.27 : 0.2, b = this.beat++, bar = Math.floor(b / 16) % 4, root = [0, -3, 5, 7][bar], g = c.createGain(); g.connect(this.bus.Music); g.gain.value = this.mode === 'board' ? 0.12 : 1; setTimeout(() => g.disconnect(), 1600); const o = { node: g as AudioNode, t: this.next }, k = b % 16;
       const nt = (s: number, d: number, v: number, ty: OscillatorType = 'sine') => { const f = 261.6 * 2 ** (s / 12); this.tone(o, f, f, d, v, ty); if (ty === 'sine') this.tone(o, f * 4, f * 4, d * 0.25, v * 0.22); };
-      if (this.mode === 'coop') { const pat = [0, -1, 2, -1, 4, -1, 2, 3, -1, 1, -1, 3, 2, -1, -1, -1]; if (pat[k] >= 0) nt(root + PENTA[(pat[k] + bar) % 5] + 12, 0.45, 0.2); if (k % 8 === 0) nt(root - 12, 0.7, 0.26, 'triangle'); if (k % 8 === 4) this.hiss(o, 5200, 4200, 2, 0.05, 0.07); if (k === 14 && bar === 3) nt(root + 19, 0.5, 0.13); }
+      if (this.mode === 'eden') { this.next += 0.09; const pat = [0, -1, -1, 2, -1, 4, -1, -1, 3, -1, 1, -1, -1, 2, -1, -1]; if (pat[k] >= 0) nt(root + PENTA[(pat[k] + bar * 2) % 5] + 12, 1.1, 0.13); if (k === 0) { nt(root - 12, 2.6, 0.16, 'triangle'); nt(root - 5, 2.6, 0.08, 'triangle'); } if (k === 11 && bar % 2) nt(root + 24, 1.4, 0.06); }
+      else if (this.mode === 'dark') { this.next += 0.16; if (k === 0) { const f = 55 * 2 ** ([0, 1, -2, 0][bar] / 12); this.tone(o, f, f, 5.4, 0.3, 'triangle', 0, 1.2); this.tone(o, f * 1.498, f * 1.49, 5.4, 0.12, 'sine', 0, 1.6); } if (k === 6 && bar % 2 === 0) nt([15, 10, 13, 8][bar] ?? 12, 2.4, 0.07); if (k === 13) this.hiss(o, 260, 120, 1, 0.9, 0.1, 0, 'bandpass', 0.4); }
+      else if (this.mode === 'coop') { const pat = [0, -1, 2, -1, 4, -1, 2, 3, -1, 1, -1, 3, 2, -1, -1, -1]; if (pat[k] >= 0) nt(root + PENTA[(pat[k] + bar) % 5] + 12, 0.45, 0.2); if (k % 8 === 0) nt(root - 12, 0.7, 0.26, 'triangle'); if (k % 8 === 4) this.hiss(o, 5200, 4200, 2, 0.05, 0.07); if (k === 14 && bar === 3) nt(root + 19, 0.5, 0.13); }
       else { if (k === 0 || k === 6 || k === 10) nt(root - 12, 0.26, 0.24, 'triangle'); if (k === 4 || k === 12) this.hiss(o, 2500, 1500, 2, 0.05, 0.13); if ([3, 8, 11].includes(k) && bar % 2 === 1) nt(root + PENTA[(k + bar) % 5] + 12, 0.2, 0.11); }
       this.next += sp;
     }
