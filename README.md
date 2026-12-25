@@ -78,6 +78,8 @@ npm run build    # dist/index.html 한 파일. 더블클릭으로도 열린다
 | `src/sim` | 수치(`config.ts`), 월드, 60Hz 규칙. 렌더러와 무관하고 같은 시드·입력이면 같은 결과 |
 | `src/bots` | 길찾기, 봇, 슬롯별 컨트롤러(`match.ts`) |
 | `src/render` | 원숭이 조각·털·포즈, 섬, 카메라, 입자 |
+| `src/open` | 오픈월드 「둔갑한 두 원숭이의 여행」: 규칙(`trek.ts`), 기계(`foes.ts`), 기술(`skills.ts`), 스킨(`skins.ts`), 이야기(`story.ts`, `twist.ts`) |
+| `src/hunt` | 술래잡기: 지도(`map.ts`), 60Hz 규칙(`sim.ts`), 봇(`bots.ts`), 마을과 술래(`village.ts`, `ogre.ts`), 화면(`play.ts`) |
 | `src/audio`, `src/ui` | 이벤트 구독 사운드, HUD, 입력, 설정 |
 | `tests`, `tools` | 단계별 테스트, 브라우저 확인 도구 |
 
@@ -101,4 +103,28 @@ npm run build    # dist/index.html 한 파일. 더블클릭으로도 열린다
 - `src/open/`: `eco.ts` 재화·확률·상점·저장, `story.ts` 이야기와 퀘스트, `land.ts` 땅과 장애물, `trek.ts` 판정(화면 없이 시험), `world.ts` 풍경, `cast.ts` 인물과 기계, `art.ts` 그림 화면, `open.ts` 조작과 화면.
 - 기록은 이 브라우저의 `localStorage`에만 남는다. 서버로 보내지 않는다.
 - 시험: `npm test`(봇이 마루와 미호로 이야기를 끝까지 걷는다), `node tools/trek.mjs`(진짜 키 입력), `node tools/trek.mjs p`(세로 휴대폰), `node tools/land.mjs`(풍경 촬영).
-- 주인공 시트는 `python3 tools/sprites.py 마루.png 미호.png`, 붓글씨 글자는 `tools/brush.txt`에 더하고 `tools/fonts.py`.
+- 주인공과 스킨 시트는 `python3 tools/sprites.py <그림 폴더>`, 붓글씨 글자는 `tools/brush.txt`에 더하고 `tools/fonts.py`.
+
+## 옷장, 기술, 도감
+
+- **옷장** 첫 화면 아래 "옷장" 또는 여행 중 상점. 마루와 미호가 여섯 벌씩. 일반 바나나로 산다.
+- **기술** 일반 기술 열 가지, 궁극기 네 가지. 상점의 기술서로 배우거나 에덴의 허수아비 스승에게 시험을 받는다. Q·R이 일반 기술, T가 궁극기.
+- **도감** 온의 기계 열네 종의 버릇과 빈틈. 한 번 물리치면 열린다.
+- **지워진 사진** 이야기 13장 뒤 사진사 찰칵이 부탁하는 곁가지.
+
+## 술래잡기
+
+첫 화면의 "술래잡기". 1인과 봇이 하는 1대4 한 판이고 3~4분쯤 걸린다. 온라인은 아직 없다.
+
+| 조작 | 도망자 | 술래 |
+|---|---|---|
+| WASD / 마우스 | 이동 / 시점 | 이동 / 시점 |
+| E 누르고 있기 | 초롱, 구조, 풀칠, 문고리 | 망태에 담기, 빨랫줄에 걸기, 병풍 부수기 |
+| Space | 담 넘기, 병풍 넘기기, 바늘 맞추기 | 담 넘기 |
+| Shift | 살금살금(발자국이 안 남음) | |
+| 좌클릭 | | 후려치기 |
+| Q · R | 낚싯줄 타기 또는 여우불 번쩍 · 납작해지기 | 갈고리 또는 그림자 되기 |
+
+봇끼리 40판씩 돌린 결과: 망태 할아범 상대로 도망자 승 24, 그슨대 상대로 23, 평균 3분 14초. 끝나지 않은 판과 무승부는 없다.
+
+확인 도구: `node tools/hunt.mjs all [p|l]`(술래잡기), `node tools/looks.mjs all [p]`(새 화면), `node tools/scene.mjs all`(풍경), `node tools/beasts.mjs`(기계).

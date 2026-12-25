@@ -20,6 +20,8 @@ export const NPCS: Npc[] = [
 export const PARTS: [number, number][] = [[-70, 6], [-104, -2], [-78, -36]], SWITCHES: [number, number][] = [[38, -88], [66, -92], [46, -116]], KIDS: [number, number][] = [[97, -4], [-62, -34], [22, -76]];
 /** 지워진 사진의 필름과 이름 없는 무덤 */
 export const FILMS: [number, number][] = [[93, -30], [-98, -6], [29, -81], [-31, -55]], GRAVE = { x: 29, z: -106 };
+/** 에덴의 초가집, 녹슨 시장의 포장마차 */
+export const HUTS: [number, number, number][] = [[-11.5, 34, 1.35], [12.5, 15.5, -1.2], [13.5, 48, -1.75], [-31, 37, 1.5], [30.5, 45, -1.9]], BOOTHS: [number, number, number][] = [[75.4, -44, 1.571], [80.6, -38, -1.571], [75.6, -23, 1.571], [80.8, -14, -1.571], [75.4, -8, 1.571], [80.4, 2, -1.571]];
 export const LOGS: [number, number][] = [[2, -14], [74, -34], [-88, 12], [34, -108], [-14, -78], [-24, -116]];
 
 const h2 = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -52,7 +54,9 @@ export const SOLIDS: Solid[] = (() => {
   const t = ZONES[2]; for (let i = 0; i < 95; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 34; put('server', t.x + Math.cos(a) * d, t.z + Math.sin(a) * d, 0.8 + r() * 0.5, 0.55 + r() * 0.3, 2.4 + r() * 6); }
   for (let i = 0; i < 46; i++) { const a = r() * 6.283, d = 9 + Math.sqrt(r()) * 29, x = EDEN.x + Math.cos(a) * d, z = EDEN.z + Math.sin(a) * d; if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 2 || (Math.abs(x) < 3.4 && z < 24)) continue; put('tree', x, z, 0.55, 0.55, 4 + r() * 3.4, true); }
   for (let i = 0; i < 150; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 150, x = WORLD.x + Math.cos(a) * d, z = WORLD.z + Math.sin(a) * d; if (near(EDEN, x, z) < 46 || near(CORE, x, z) < 24 || ZONES.some((q) => near(q, x, z) < q.r - 2)) continue; if (r() < 0.55) put('dead', x, z, 0.35, 0.35, 3 + r() * 3, true); else put('rock', x, z, 0.8 + r() * 1.7, 0.8 + r() * 1.7, 1 + r() * 2, true); }
-  for (const [x, z] of [[24, -22], [36, -50], [16, -56], [-28, -26], [-46, -50], [-34, -84], [4, -104]]) put('pylon', x, z, 0.9, 0.9, 17, true); return o;
+  for (const [x, z] of [[24, -22], [36, -50], [16, -56], [-28, -26], [-46, -50], [-34, -84], [4, -104]]) put('pylon', x, z, 0.9, 0.9, 17, true);
+  // 마을의 집과 거리의 포장마차. 뒤에 붙여야 앞의 자리 뽑기가 그대로다
+  for (const [x, z, yaw] of HUTS) o.push({ kind: 'hut', x, z, hx: 2.7, hz: 2.7, h: 4, round: true, seed: (r() * 1e6) | 0, yaw }); for (const [x, z, yaw] of BOOTHS) if (!o.some((s) => Math.hypot(s.x - x, s.z - z) < 1 + Math.min(s.hx, s.hz))) o.push({ kind: 'booth', x, z, hx: 0.95, hz: 0.95, h: 2.4, round: true, seed: (r() * 1e6) | 0, yaw }); return o;
 })();
 const CELL = 12, hash = new Map<string, Solid[]>(); for (const s of SOLIDS) for (let i = Math.floor((s.x - s.hx - 1) / CELL); i <= Math.floor((s.x + s.hx + 1) / CELL); i++) for (let j = Math.floor((s.z - s.hz - 1) / CELL); j <= Math.floor((s.z + s.hz + 1) / CELL); j++) { const k = i + ',' + j; hash.set(k, [...(hash.get(k) ?? []), s]); }
 /** 가까운 장애물 밖으로 밀어낸다 */
