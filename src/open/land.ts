@@ -15,8 +15,11 @@ export interface Npc { id: string; name: string; x: number; z: number; yaw: numb
 export const NPCS: Npc[] = [
   { id: 'halme', name: '달래 할매', x: 4.6, z: 32.5, yaw: 0.2 }, { id: 'botta', name: '보따리 상인', x: 17, z: 37, yaw: -0.5 }, { id: 'duri', name: '사공 두리', x: 22.5, z: 51, yaw: -0.9 }, { id: 'dol', name: '문지기 돌쇠', x: 5, z: 2.6, yaw: 0.3 },
   { id: 'kan', name: '고물 로봇 깡통', x: 66, z: -4, yaw: -0.8 }, { id: 'yun', name: '윤슬의 기록', x: 44, z: -100, yaw: 0.2 },
+  { id: 'master', name: '허수아비 스승', x: -14, z: 25, yaw: 0.7 }, { id: 'chal', name: '사진사 찰칵', x: -7, z: 40, yaw: 0.5 },
 ];
 export const PARTS: [number, number][] = [[-70, 6], [-104, -2], [-78, -36]], SWITCHES: [number, number][] = [[38, -88], [66, -92], [46, -116]], KIDS: [number, number][] = [[97, -4], [-62, -34], [22, -76]];
+/** 지워진 사진의 필름과 이름 없는 무덤 */
+export const FILMS: [number, number][] = [[93, -30], [-98, -6], [29, -81], [-31, -55]], GRAVE = { x: 29, z: -106 };
 export const LOGS: [number, number][] = [[2, -14], [74, -34], [-88, 12], [34, -108], [-14, -78], [-24, -116]];
 
 const h2 = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -39,7 +42,7 @@ export interface Solid { x: number; z: number; hx: number; hz: number; round: bo
 export const rng = (s: number) => () => { s = (s * 16807 + 11) % 2147483647; return s / 2147483647; };
 /** 부딪히는 것들. 씨앗이 같으면 늘 같다 */
 export const SOLIDS: Solid[] = (() => {
-  const o: Solid[] = [], r = rng(77), keep: [number, number, number][] = [...NPCS.map((n) => [n.x, n.z, 3] as [number, number, number]), ...ZONES.map((q) => [...q.tower!, 7] as [number, number, number]), ...PARTS.map((q) => [...q, 3] as [number, number, number]), ...SWITCHES.map((q) => [...q, 3] as [number, number, number]), ...KIDS.map((q) => [...q, 3] as [number, number, number]), ...LOGS.map((q) => [...q, 2.5] as [number, number, number]), [0, 46, 4], [DOCK.x, DOCK.z, 6]];
+  const o: Solid[] = [], r = rng(77), keep: [number, number, number][] = [...NPCS.slice(0, 6).map((n) => [n.x, n.z, 3] as [number, number, number]), ...ZONES.map((q) => [...q.tower!, 7] as [number, number, number]), ...PARTS.map((q) => [...q, 3] as [number, number, number]), ...SWITCHES.map((q) => [...q, 3] as [number, number, number]), ...KIDS.map((q) => [...q, 3] as [number, number, number]), ...LOGS.map((q) => [...q, 2.5] as [number, number, number]), [0, 46, 4], [DOCK.x, DOCK.z, 6]];
   const put = (kind: string, x: number, z: number, hx: number, hz: number, h: number, round = false, yaw = 0) => { const R = Math.max(hx, hz); if (keep.some(([a, b, c]) => Math.hypot(a - x, b - z) < c + R) || o.some((s) => Math.hypot(s.x - x, s.z - z) < R + Math.max(s.hx, s.hz) + 1.3)) return false; o.push({ kind, x, z, hx, hz, h, round, seed: (r() * 1e6) | 0, yaw }); return true; };
   o.push({ kind: 'great', x: TREE.x, z: TREE.z, hx: 2.3, hz: 2.3, h: 14, round: true, seed: 1, yaw: 0 }); ZONES.forEach((q) => o.push({ kind: 'tower', x: q.tower![0], z: q.tower![1], hx: 1.7, hz: 1.7, h: 9, round: true, seed: 2, yaw: 0 })); o.push({ kind: 'stall', x: 18.6, z: 35, hx: 1.6, hz: 1.2, h: 2.6, round: true, seed: 3, yaw: -0.5 });
   const c = ZONES[0]; for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const x = c.x + i * 11 + (r() - 0.5) * 2, z = c.z + j * 11 + (r() - 0.5) * 2; if (Math.hypot(x - c.x, z - c.z) > 37 || (Math.abs(i) < 1 && r() < 0.8) || r() < 0.16) continue; put('tower-block', x, z, 2.4 + r() * 1.5, 2.4 + r() * 1.5, 6 + r() * r() * 26 + Math.max(0, i) * 3); }

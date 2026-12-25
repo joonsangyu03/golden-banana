@@ -25,15 +25,20 @@ export const STEPS: Step[] = [
 ];
 export const END = STEPS.length;
 /** 곁가지. 0 모름, 1 진행 중, 2 끝 */
-export interface Side { id: string; name: string; text: string; need: number; have: (s: Save) => number; reward: string; npc: string }
+export interface Side { id: string; name: string; text: string; need: number; have: (s: Save) => number; reward: string; npc: string; open?: (s: Save) => boolean }
 export const SIDES: Side[] = [
-  { id: 'fish', name: '할매 생선국', text: '에덴 연못에서 생선 낚기', need: 3, have: (s) => s.fish, reward: '마음 한 칸이 영원히 늘어요', npc: 'dol' },
+  { id: 'fish', name: '할매 생선국', text: '에덴 연못에서 생선 낚기', need: 3, have: (s) => s.fish, reward: '마음 한 칸이 영원히 늘어요', npc: 'dol', open: (s) => s.main > 4 },
   { id: 'kids', name: '길 잃은 꼬마들', text: '바깥에 숨은 꼬마 원숭이 찾기', need: 3, have: (s) => s.kids.length, reward: '바나나 10개', npc: 'duri' },
-  { id: 'heart', name: '깡통의 심장', text: '고철 모아 주기', need: 10, have: (s) => s.scrap, reward: '번개 병 3개, 바나나 5개', npc: 'kan' },
+  { id: 'heart', name: '깡통의 심장', text: '고철 모아 주기', need: 10, have: (s) => s.scrap, reward: '번개 병 3개, 바나나 5개', npc: 'kan', open: (s) => s.main > 7 },
   { id: 'logs', name: '윤슬의 일기', text: '흩어진 일기 찾기', need: 6, have: (s) => s.logs.length, reward: '무지개 잔상', npc: 'yun' },
+  { id: 't1', name: '스승의 첫 시험', text: '기술로 기계 물리치기', need: 5, have: (s) => s.tally.skill ?? 0, reward: '기술 종이 병풍', npc: 'master', open: (s) => s.main > 4 },
+  { id: 't2', name: '스승의 둘째 시험', text: '들키지 않고 등 뒤에서 치기', need: 3, have: (s) => s.tally.back ?? 0, reward: '기술 그림자 걸음', npc: 'master', open: (s) => s.side.t1 === 2 },
+  { id: 't3', name: '스승의 마지막 시험', text: '궁극기 한 번에 여럿 맞히기', need: 3, have: (s) => s.tally.ult ?? 0, reward: '궁극기 황금나무 부르기', npc: 'master', open: (s) => s.side.t2 === 2 },
+  { id: 'elite', name: '세 우두머리', text: '해태, 소라게, 삼족오 물리치기', need: 3, have: (s) => s.elite.length, reward: '바나나 20개, 고철 20개', npc: 'dol', open: (s) => s.main > 7 && s.side.fish === 2 },
+  { id: 'dex', name: '깡통의 옛 친구들', text: '서로 다른 기계 만나 물리치기', need: 9, have: (s) => Object.keys(s.dex).length, reward: '바나나 10개, 반딧불 길동무', npc: 'kan', open: (s) => s.side.heart === 2 },
 ];
 export type Line = [who: string, text: string];
-const H = '달래 할매', D = '사공 두리', B = '보따리 상인', O = '문지기 돌쇠', K = '깡통', Y = '윤슬', ON = '온', ME = '나';
+const H = '달래 할매', D = '사공 두리', B = '보따리 상인', O = '문지기 돌쇠', K = '깡통', Y = '윤슬', ON = '온', ME = '나', S = '허수아비 스승', C = '찰칵';
 export const INTRO: Line[] = [
   ['', '사람들은 모두를 보살피는 인공지능을 만들고 ‘온’이라 불렀다. 온에게 내린 말은 하나였다. “아무도 슬프지 않게 해 줘.”'],
   ['', '온은 슬픔의 까닭을 하나씩 지웠다. 이별을, 이름을, 기억을. 마지막에는 스스로 걷는 일까지. 세상은 조용해졌고, 그대로 멈췄다.'],
@@ -51,10 +56,17 @@ export const TALK: Record<number, Line[]> = {
 export const IDLE: Record<string, (s: Save) => Line[]> = {
   halme: (s) => [[H, s.end ? '바람 소리가 달라졌지. 온도 듣고 있을 게다.' : s.towers.filter(Boolean).length ? '나무뿌리가 간질간질하다는구나. 네가 깨운 탑 덕분이야.' : '서두르지 마라. 나무도 천 년을 기다렸다.']],
   botta: () => [[B, '어서 와! 바나나는 받고, 외상은 안 받아.']], duri: () => [[D, '한 판 뛸래? 황금 바나나는 시합에서만 나와.']],
+  master: (s) => [[S, s.main < 5 ? '…나는 허수아비다. 아직 너에게 가르칠 것이 없구나. 바깥을 한 번 밟고 오너라.' : s.side.t3 === 2 ? '이제 네가 스승이다. 나는 원래 하던 대로, 새나 쫓으마.' : '기술은 아끼는 것이 아니다. 쓰고, 기다리고, 또 쓰는 것이지.']],
+  chal: (s) => [[C, s.truth === 1 ? '찰칵. 방금 두 분을 찍었어요. 이번에는 둘 다 웃고 있네요.' : s.truth === 2 ? '찰칵. …괜찮아요. 저는 비밀도 있는 그대로 간직해요.' : s.twist === 4 ? '할매는 저 나무 아래 계세요. 천천히 보세요.' : '찰칵. 있는 그대로만 찍어요.']],
   dol: (s) => [[O, s.end ? '울타리를 치울까 해. 막을 게 없어졌거든.' : '뒤로 돌아가. 기계는 앞만 본다.']],
   kan: (s) => [[K, s.side.heart === 2 ? '쿵, 쿵. 들려? 내 심장이야. 네가 준 냄비 뚜껑이 특히 잘 뛰어.' : '삐익. 심심해. 그런데 심심한 게 좋아.']], yun: () => [[Y, '…이 기록을 듣는 네가 사람이든 아니든, 와 줘서 고마워.']],
 };
 export const SIDE_TALK: Record<string, { ask: Line[]; done: Line[] }> = {
+  t1: { ask: [[S, '바람도 없는데 네 소매가 흔들리는구나. 배우고 싶은 게지.'], [ME, '허수아비가… 말을 해요?'], [S, '원숭이도 사람 행세를 하는데 허수아비라고 못 할까. 기술로 기계 다섯을 쓰러뜨려 봐라.']], done: [[S, '좋다. 막는 것도 기술이다. 종이 병풍을 가르쳐 주마. 접으면 한 장, 펴면 벽이다.']] },
+  t2: { ask: [[S, '앞에서 치는 것은 힘이고, 뒤에서 치는 것은 마음이다. 들키지 않고 세 번 쳐 보아라.']], done: [[S, '발소리가 없어졌구나. 그림자 걸음을 주마. 그림자는 언제나 너보다 한 발 앞에 있다.']] },
+  t3: { ask: [[S, '마지막이다. 궁극기 한 번으로 셋을 맞혀라. 기운은 때리고 맞을 때마다 찬다.']], done: [[S, '나는 저 황금나무의 가지로 엮였다. 가지 하나를 네게 주마. 심으면 여덟 번 숨 쉬는 동안 그곳이 에덴이다.']] },
+  elite: { ask: [[O, '요즘 바깥에 큰 놈이 셋 돌아다녀. 시장 동쪽의 해태, 바다 남쪽의 소라게, 무덤 북쪽의 삼족오.'], [O, '온 말도 안 듣는 놈들이라 탑을 깨워도 얌전해지지 않아. 셋 다 이기면 내 창고를 털어 주지.']], done: [[O, '셋 다? 혼자서? …문지기는 네가 해라. 자, 약속한 거.']] },
+  dex: { ask: [[K, '삐익. 나, 옛 친구들이 보고 싶어. 아홉 종류쯤 만나 주면 안 돼? 조금… 두드려도 괜찮아. 나도 그렇게 나았거든.']], done: [[K, '다들 잘 있구나. 여전히 화가 나 있고. 이 반딧불, 초롱이가 어릴 때 갖고 놀던 거야. 너 줄게.']] },
   fish: { ask: [[O, '저기, 부탁 하나. 할매가 생선국을 끓이고 싶어 하셔. 연못에서 세 마리만 낚아 줘.']], done: [[O, '오, 싱싱하다! 한 그릇 먹고 가. 속이 든든해질 거야.']] },
   kids: { ask: [[D, '참, 꼬마 셋이 바깥 구경을 나갔다가 안 돌아왔어. 보이면 좀 데려와 줘.']], done: [[D, '다 왔네! 하나, 둘, 셋. 고맙다. 이건 내 비상금이야.']] },
   heart: { ask: [[K, '나, 심장이 갖고 싶어. 고철 열 개면 만들 수 있을 것 같아.']], done: [[K, '쿵. …쿵, 쿵. 뛴다! 이게 설레는 거야? 번개 병을 줄게. 이제 나한텐 필요 없어.']] },

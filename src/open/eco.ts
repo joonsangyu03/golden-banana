@@ -1,3 +1,4 @@
+import { HONE, MAXLV, skill } from './skills'; import { skin } from './skins';
 /** 재화. 황금 바나나는 원숭이 시합에서만 나온다. 까면 바나나 3~100개. 진짜 돈과는 이어지지 않는다 */
 export type Who = 'maru' | 'miho';
 /** [바나나 개수, 10만 번 중 나오는 횟수]. 합은 정확히 100,000 */
@@ -30,13 +31,23 @@ export const WARES: Ware[] = [
 ];
 export const ware = (id: string) => WARES.find((w) => w.id === id)!;
 
-export interface Save { v: 1; who: Who | null; main: number; count: number; bananas: number; golden: number; scrap: number; items: Record<Item, number>; gear: Record<Gear, number>; towers: boolean[]; end: 0 | 1 | 2; parts: number[]; switches: number[]; kids: number[]; logs: number[]; side: Record<string, number>; fish: number; peeled: number; best: number; matches: number; x: number; z: number }
-export const fresh = (): Save => ({ v: 1, who: null, main: 0, count: 0, bananas: 0, golden: 0, scrap: 0, items: { rice: 1, charm: 0, shock: 0 }, gear: { lamp: 0, shoes: 0, rod: 0, heart: 0, firefly: 0, trail: 0, crown: 0 }, towers: [false, false, false], end: 0, parts: [], switches: [], kids: [], logs: [], side: {}, fish: 0, peeled: 0, best: 0, matches: 0, x: 0, z: 46 });
+export interface Save { v: 1; who: Who | null; main: number; count: number; bananas: number; golden: number; scrap: number; items: Record<Item, number>; gear: Record<Gear, number>; towers: boolean[]; end: 0 | 1 | 2; parts: number[]; switches: number[]; kids: number[]; logs: number[]; side: Record<string, number>; fish: number; peeled: number; best: number; matches: number; x: number; z: number;
+  /** 산 스킨과 입은 스킨 */ skins: string[]; wear: Record<Who, string>; /** 기술 단계, 낀 칸, 궁극기와 기운 */ skills: Record<string, number>; slots: Record<Who, [string, string]>; ult: Record<Who, string>; gauge: number; tally: Record<string, number>; /** 물리친 기계 수와 우두머리 */ dex: Record<string, number>; elite: number[]; /** 지워진 사진 */ twist: number; films: number[]; truth: 0 | 1 | 2; track: 'main' | 'twist'; /** 술래잡기 */ hunt: { n: number; win: number } }
+export const fresh = (): Save => ({ v: 1, who: null, main: 0, count: 0, bananas: 0, golden: 0, scrap: 0, items: { rice: 1, charm: 0, shock: 0 }, gear: { lamp: 0, shoes: 0, rod: 0, heart: 0, firefly: 0, trail: 0, crown: 0 }, towers: [false, false, false], end: 0, parts: [], switches: [], kids: [], logs: [], side: {}, fish: 0, peeled: 0, best: 0, matches: 0, x: 0, z: 46, skins: ['maru', 'miho'], wear: { maru: 'maru', miho: 'miho' }, skills: { whirl: 1, foxfire: 1, koi: 1, nine: 1 }, slots: { maru: ['whirl', ''], miho: ['foxfire', ''] }, ult: { maru: 'koi', miho: 'nine' }, gauge: 0, tally: {}, dex: {}, elite: [], twist: 0, films: [], truth: 0, track: 'main', hunt: { n: 0, win: 0 } });
 const KEY = 'golden-banana.trek.v1';
-export function loadTrek(): Save { try { const s = JSON.parse(localStorage.getItem(KEY) ?? 'null'), f = fresh(); return s?.v === 1 ? { ...f, ...s, items: { ...f.items, ...s.items }, gear: { ...f.gear, ...s.gear } } : f; } catch { return fresh(); } }
+export function loadTrek(): Save { try { const s = JSON.parse(localStorage.getItem(KEY) ?? 'null'), f = fresh(); return s?.v === 1 ? { ...f, ...s, items: { ...f.items, ...s.items }, gear: { ...f.gear, ...s.gear }, wear: { ...f.wear, ...s.wear }, skills: { ...f.skills, ...s.skills }, slots: { ...f.slots, ...s.slots }, ult: { ...f.ult, ...s.ult } } : f; } catch { return fresh(); } }
 export function saveTrek(s: Save) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* 저장이 막혀도 계속한다 */ } }
 /** 황금 바나나 하나를 깐다 */
 export function crack(s: Save, u = draw()) { if (s.golden < 1) return 0; const n = peel(u); s.golden--; s.bananas += n; s.peeled++; s.best = Math.max(s.best, n); return n; }
 /** 산다. 못 사면 까닭을 돌려준다 */
 export function buy(s: Save, id: Item | Gear): string { const w = ware(id), item = w.kind === 'item', lv = item ? 0 : s.gear[id as Gear]; if (lv >= w.cost.length) return '이미 다 갖췄어요'; if (s.bananas < w.cost[lv]) return `바나나가 ${w.cost[lv] - s.bananas}개 모자라요`; const sc = w.scrap?.[lv] ?? 0; if (s.scrap < sc) return `고철이 ${sc - s.scrap}개 모자라요`; if (item && s.items[id as Item] >= 9) return '아홉 개까지만 들 수 있어요'; s.bananas -= w.cost[lv]; s.scrap -= sc; if (item) s.items[id as Item]++; else s.gear[id as Gear]++; return ''; }
 export const SWAP = 4; // 고철 몇 개를 바나나 하나로 바꾸는가
+
+/** 스킨을 산다. 사면 바로 입는다 */
+export function buySkin(s: Save, id: string): string { const k = skin(id); if (!s.skins.includes(id)) { if (s.bananas < k.cost) return `바나나가 ${k.cost - s.bananas}개 모자라요`; s.bananas -= k.cost; s.skins.push(id); } s.wear[k.who] = id; return ''; }
+/** 기술을 낀다. 이미 다른 칸에 있으면 자리를 바꾼다 */
+export function equip(s: Save, who: Who, id: string, slot: 0 | 1) { const k = skill(id); if (!s.skills[id] || (k.who !== 'both' && k.who !== who)) return false; if (k.ult) { s.ult[who] = id; return true; } const q = s.slots[who], o = q.indexOf(id); if (o === slot) return true; if (o >= 0) q[o] = q[slot]; q[slot] = id; return true; }
+/** 배운다. 빈칸이 있으면 바로 낀다 */
+export function learn(s: Save, id: string) { if (s.skills[id]) return; s.skills[id] = 1; const k = skill(id); if (!k.ult) for (const w of ['maru', 'miho'] as Who[]) if ((k.who === 'both' || k.who === w) && !s.slots[w][1]) s.slots[w][1] = id; }
+/** 기술서를 사거나 배운 기술을 한 단계 다듬는다 */
+export function study(s: Save, id: string): string { const k = skill(id), lv = s.skills[id] ?? 0; if (!lv) { if (k.how !== 'book') return `${k.from}에서 배워요`; if (s.bananas < k.cost!) return `바나나가 ${k.cost! - s.bananas}개 모자라요`; s.bananas -= k.cost!; learn(s, id); return ''; } if (lv >= MAXLV) return '더 다듬을 데가 없어요'; const b = HONE.bananas[lv - 1], c = HONE.scrap[lv - 1]; if (s.bananas < b) return `바나나가 ${b - s.bananas}개 모자라요`; if (s.scrap < c) return `고철이 ${c - s.scrap}개 모자라요`; s.bananas -= b; s.scrap -= c; s.skills[id]++; return ''; }
