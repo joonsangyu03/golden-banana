@@ -61,7 +61,7 @@ export class Parlor {
     for (const [x, y, z, s] of [[3.6, 0.3, -2.7, 0.6], [3.05, 0.22, -2.9, 0.44], [3.55, 0.8, -2.75, 0.4]]) S.add(box(s, s, s, M('#8a5a3a', 0.8), x, y, z));
     // 걸상과 계단식 단
     for (let i = 0; i < 6; i++) { const g = new THREE.Group(), cush = M(SOLO_C, 0.9), c = put(new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.31, 0.11, 28), cush), 0, 0.3); g.add(c, put(new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.26, 0.05, 24), walnut), 0, 0.23)); for (let q = 0; q < 4; q++) { const a = q * 1.571 + 0.785, l = put(new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.036, 0.24, 8), walnut), Math.cos(a) * 0.2, 0.11, Math.sin(a) * 0.2); g.add(l); } g.traverse((o) => { o.castShadow = o.receiveShadow = true; }); S.add(g); this.stools.push({ g, cush }); }
-    for (const [h, z] of [[0.82, -0.95], [1.64, -2.2]]) this.steps.add(box(3.6, h, 1.3, walnut, 0, h / 2, z), box(3.64, 0.06, 1.34, trim, 0, h, z)); S.add(this.steps);
+    for (const [h, z] of [[1.14, -0.95], [2.28, -2.2]]) this.steps.add(box(3.6, h, 1.3, walnut, 0, h / 2, z), box(3.64, 0.06, 1.34, trim, 0, h, z)); S.add(this.steps);
     const n = low ? 40 : 90, pos = new Float32Array(n * 3), r = rnd(3); for (let i = 0; i < n; i++) pos.set([(r() - 0.5) * 8, r() * 4, (r() - 0.6) * 6], i * 3); const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ color: '#ffd9a8', size: 0.022, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })); S.add(this.dust);
     addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { this.tx = e.clientX / innerWidth - 0.5; this.ty = e.clientY / innerHeight - 0.5; } });
   }
@@ -84,13 +84,13 @@ export class Parlor {
       this.seats = this.monkeys.map((_, i) => { if (i === this.me) return [0, 0, 1.15, 0]; const [x, z] = back[n++]; return [x, 0, z, face(x, z)]; });
       put(this.prize, tall ? -1.35 : -0.55, 0, tall ? -2.3 : -2.35);
     } else if (tall) {
-      const rows = size === 4 ? 2 : 3; this.seats = this.monkeys.map((_, i) => { const col = half ? teamOf(i, this.mode) : i % 2, row = half ? i % half : i >> 1, x = (col ? 1 : -1) * [0.6, 0.7, 0.8][row], z = [0.35, -0.85, -2.1][row]; return [x, [0, 0.85, 1.67][row], z, face(x, z) * 0.6]; }); put(this.prize, 0, rows === 3 ? 1.67 : 0.85, rows === 3 ? -2.45 : -1.1);
+      const rows = size === 4 ? 2 : 3; this.seats = this.monkeys.map((_, i) => { const col = half ? teamOf(i, this.mode) : i % 2, row = half ? i % half : i >> 1, x = (col ? 1 : -1) * [0.6, 0.7, 0.8][row], z = [0.35, -0.85, -2.1][row]; return [x, [0, 1.17, 2.31][row], z, face(x, z) * 0.6]; }); put(this.prize, 0, rows === 3 ? 1.17 : 0, rows === 3 ? -1.15 : 0.1);
     } else {
       const xs = this.mode === 'duo' ? [-2.35, -1.2, 1.2, 2.35] : this.mode === 'trio' ? [-3.05, -2.08, -1.1, 1.1, 2.08, 3.05] : [-2.75, -1.65, -0.55, 0.55, 1.65, 2.75]; this.seats = this.monkeys.map((_, i) => { const x = xs[i] ?? 0, z = half ? Math.abs(x) * 0.22 - 0.35 : Math.abs(x) * 0.12 - 0.2; return [x, 0, z, face(x, z)]; }); put(this.prize, 0, 0, half ? -0.75 : -2.1);
     }
     this.steps.visible = this.view === 'room' && tall; this.steps.children.forEach((o, i) => { o.visible = i < 2 || size > 4; });
     this.monkeys.forEach((m, i) => m.scarf(half && (this.view === 'home' || i < size) ? TEAM_C[teamOf(i, this.mode)] : null));
-    this.stools.forEach((s, i) => { const q = this.seats[i]; put(s.g, q[0], q[1], q[2]); s.g.visible = this.view === 'room' ? i < size : i !== this.me; s.cush.color.set(half && i < size ? TEAM_C[teamOf(i, this.mode)] : SOLO_C); });
+    this.stools.forEach((s, i) => { const q = this.seats[i]; put(s.g, q[0], q[1], q[2]); s.g.scale.setScalar(this.view === 'room' && tall ? 0.86 : 1); s.g.visible = this.view === 'room' ? i < size : i !== this.me; s.cush.color.set(half && i < size ? TEAM_C[teamOf(i, this.mode)] : SOLO_C); });
   }
   /** 발 앞쪽 한 점. 이름표를 놓을 때 쓴다 */
   foot(i: number) { const s = this.seats[i] ?? [0, 0, 0, 0]; return new THREE.Vector3(s[0], s[1] + 0.02, s[2] + 0.42); }
@@ -98,7 +98,7 @@ export class Parlor {
 
   update(dt: number) {
     const asp = this.cam.aspect, tall = asp < 0.8, key = [this.view, this.mode, this.me, tall].join(); if (key !== this.key) { this.key = key; this.arrange(asp); } this.t += dt; const t = this.t, size = MODES[this.mode].size;
-    this.monkeys.forEach((m, i) => { const [x, y, z, yaw] = this.seats[i], home = this.view === 'home', on = home || (i < size && this.on[i]); if (on && !this.was[i] && !home) this.hello[i] = 2.2; this.was[i] = on; m.root.visible = on; if (!on) return; this.hello[i] = Math.max(0, this.hello[i] - dt); const stand = home && i === this.me; m.root.position.set(x, y, z); m.root.rotation.y = yaw; m.setLayers(this.low ? (stand ? 9 : 6) : stand ? 18 : 13); m.update(dt, { ...IDLE_POSE, result: stand ? (this.hello[i] > 0 ? 'wave' : '') : this.hello[i] > 0 ? 'sitwave' : 'sit' }); });
+    this.monkeys.forEach((m, i) => { const [x, y, z, yaw] = this.seats[i], home = this.view === 'home', on = home || (i < size && this.on[i]); if (on && !this.was[i] && !home) this.hello[i] = 2.2; this.was[i] = on; m.root.visible = on; if (!on) return; this.hello[i] = Math.max(0, this.hello[i] - dt); const stand = home && i === this.me; m.root.scale.setScalar(!home && tall ? 0.86 : 1); m.root.position.set(x, y, z); m.root.rotation.y = yaw; m.setLayers(this.low ? (stand ? 9 : 6) : stand ? 18 : 13); m.update(dt, { ...IDLE_POSE, result: stand ? (this.hello[i] > 0 ? 'wave' : '') : this.hello[i] > 0 ? 'sitwave' : 'sit' }); });
     for (const { l, b, s } of this.lights) l.intensity = b * (0.93 + 0.05 * Math.sin(t * 7.3 + s) + 0.04 * Math.sin(t * 13.1 + s * 2)); this.hang.rotation.z = Math.sin(t * 0.8) * 0.025;
     const p = this.dust.geometry.attributes.position as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) { p.setY(i, (p.getY(i) + dt * 0.05) % 4); p.setX(i, p.getX(i) + Math.sin(t * 0.5 + i) * dt * 0.03); } p.needsUpdate = true;
     this.look(dt);
@@ -106,7 +106,7 @@ export class Parlor {
   look(dt: number) {
     const c = this.cam, asp = c.aspect, tall = asp < 0.8, k = 1 - Math.exp(-dt * 3); this.px += (this.tx - this.px) * k; this.py += (this.ty - this.py) * k; const sw = Math.sin(this.t * 0.25) * 0.08 + this.px * 0.5, sy = Math.sin(this.t * 0.31) * 0.03 - this.py * 0.2;
     if (this.view === 'home') { c.fov = tall ? 42 : 36; if (tall) { c.position.set(sw * 0.6, 1.5 + sy, 6.7); c.lookAt(0, 0.62, 0); } else { c.position.set(sw, 1.5 + sy, 6.9); c.lookAt(sw * 0.2, 1.12, 0); } }
-    else if (tall) { c.fov = 42; const d = Math.max(8.2, 0.72 / asp * 5.6); c.position.set(sw * 0.5, 3.7 + sy, d - 0.8); c.lookAt(0, this.mode === 'duo' ? 0.75 : 1.35, -0.8); }
+    else if (tall) { c.fov = 42; const d = Math.max(8.2, 0.72 / asp * 5.6); c.position.set(sw * 0.5, 3.7 + sy, d - 0.8); c.lookAt(0, this.mode === 'duo' ? 0.7 : 1.3, -0.8); }
     else { c.fov = 34; const d = Math.max((this.mode === 'duo' ? 3.6 : 4.35) / (Math.tan(0.2967) * asp), 6.6); c.position.set(sw, 1.95 + sy, d); c.lookAt(sw * 0.2, innerHeight < 500 ? 0.5 : 0.78, -0.2); }
     c.updateProjectionMatrix(); c.updateMatrixWorld();
   }

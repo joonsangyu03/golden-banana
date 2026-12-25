@@ -1,4 +1,3 @@
-@font-face{font-family:'Jua';src:url('./jua-korean.woff2') format('woff2');font-weight:400;font-display:swap;unicode-range:U+AC00-D7A3}
-@font-face{font-family:'Jua';src:url('./jua-latin.woff2') format('woff2');font-weight:400;font-display:swap;unicode-range:U+0020-007E,U+00B7}
 @font-face{font-family:'Gothic A1';src:url('./gothic-a1-korean.woff2') format('woff2');font-weight:500 800;font-display:swap;unicode-range:U+AC00-D7A3}
 @font-face{font-family:'Gothic A1';src:url('./gothic-a1-latin.woff2') format('woff2');font-weight:500 800;font-display:swap;unicode-range:U+0020-007E,U+00B7}
+@font-face{font-family:'Cinzel';src:url('./cinzel.woff2') format('woff2');font-weight:700;font-display:swap}

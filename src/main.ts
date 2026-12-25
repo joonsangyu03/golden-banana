@@ -8,6 +8,7 @@ import { furShared } from './render/fur';
 import { Island } from './render/island';
 import { IDLE_POSE, Monkey, type PoseInput } from './render/monkey';
 import { Parlor } from './render/parlor';
+import { Vista } from './render/vista';
 import { bananaMesh } from './render/props';
 import { Post } from './render/post';
 import { Hand } from './render/arms';
@@ -61,8 +62,11 @@ class Game {
   /** 대기 화면의 응접실. 처음 쓸 때 만든다 */
   private room_: Parlor | null = null;
   get parlor() { return (this.room_ ??= new Parlor(this.orbit.cam, CHARS, this.scene.environment, this.renderer, tier() === 'low')); }
+  private view_: Vista | null = null;
+  /** 첫 화면의 풍경 */
+  get vista() { return (this.view_ ??= new Vista(this.orbit.cam, CHARS, this.scene.environment, this.renderer, tier() === 'low')); }
   /** 온라인 방 상태를 응접실에 옮긴다 */
-  seat() { const p = this.parlor, r = net.room; p.view = r ? 'room' : 'home'; p.mode = r ? r.mode : set.mode; p.me = r ? r.you : set.slot % MODES[set.mode].size; p.on = CHARS.map((_, i) => !r || r.seats.some((s) => s.slot === i)); }
+  seat() { if (!net.room) { this.vista.mode = set.mode; this.vista.me = set.slot % MODES[set.mode].size; return; } const p = this.parlor, r = net.room; p.view = r ? 'room' : 'home'; p.mode = r ? r.mode : set.mode; p.me = r ? r.you : set.slot % MODES[set.mode].size; p.on = CHARS.map((_, i) => !r || r.seats.some((s) => s.slot === i)); }
   /** 이름표를 원숭이 발치에 맞춘다 */
   plates() { if (!net.room) return; const v = new V(), cam = this.orbit.cam; document.querySelectorAll<HTMLElement>('#seats [data-s]').forEach((e) => { v.copy(this.parlor.foot(+e.dataset.s!)).project(cam); e.style.left = (v.x * 0.5 + 0.5) * 100 + '%'; e.style.top = (-v.y * 0.5 + 0.5) * 100 + '%'; }); }
   /** 화질 단계. 휴대폰은 가벼운 쪽에서 시작한다 */
@@ -139,7 +143,7 @@ class Game {
   private adapt(dt: number) { this.ema += (dt - this.ema) * 0.04; if (set.quality !== 'auto' || this.locked || document.hidden || ++this.frames < 90) return; if (dt > 0.0215) { this.slow++; this.good = 0; } else { this.good++; if (this.good > 20) this.slow = Math.max(0, this.slow - 1); } if (this.slow > 45) { this.slow = 0; const o = this.base; if (!o) this.base = { dt: this.ema, layers: this.layers, ratio: this.ratio }; else if (this.ratio <= 1 && this.layers <= 12 && this.ema > o.dt * 0.9) { this.locked = true; this.layers = o.layers; this.ratio = o.ratio; this.resize(); return; } if (this.layers > 12) this.layers = 12; else if (this.ratio > 1) { this.ratio = Math.max(1, this.ratio - 0.25); this.resize(); } else if (this.layers > 7) this.layers -= 2; else if (this.ratio > 0.7) { this.ratio -= 0.15; this.resize(); } } }
 
   advance(dt: number) {
-    if (this.mode === 'lobby') { furShared.uTime.value += dt; furShared.uWind.value = 0.35; this.lobbyT += dt; this.seat(); this.parlor.update(dt); this.plates(); if (!this.paused) this.audio.tick(); return; }
+    if (this.mode === 'lobby') { furShared.uTime.value += dt; furShared.uWind.value = 0.35; this.lobbyT += dt; this.seat(); if (net.room) { this.parlor.update(dt); this.plates(); } else this.vista.update(dt); if (!this.paused) this.audio.tick(); return; }
     this.human.frame(dt); const s = this.match.sim;
     this.acc += dt; let n = 0; while (this.acc >= DT && n++ < 6) { this.step(); this.acc -= DT; } if (n >= 6) this.acc = 0;
     const k = Math.min(1, this.acc / DT), L = THREE.MathUtils.lerp; furShared.uTime.value += dt; this.lobbyT += dt; if (this.mode === 'result') this.resultT += dt;
@@ -193,7 +197,7 @@ class Game {
     if (t > 5 && !this.shown) { this.shown = true; const s = this.match.sim; $('#result h1').textContent = w === null ? '아무도 못 탔다!' : s.teams ? (s.ally(w, this.me) || w === this.me ? '우리 팀 탈출 성공!' : `${TEAMS[s.team(w)].name} 탈출!`) : w === this.me && !this.autoplay ? '혼자 탈출 성공!' : `${this.names[w]} 탈출!`; $('#result p').textContent = `바나나 주인 ${s.stats.ownerChanges}번 바뀜 · 탑승 취소 ${s.stats.boardCancels}번 · 구조 ${s.stats.rescues}번`; $('#awards').innerHTML = awards(s, this.names).map((a) => `<div>${badge(a.slot, CHARS[a.slot])}<b>${a.title}</b><span>${esc(a.slot === this.me ? '나' : this.names[a.slot])}, ${a.why}</span></div>`).join(''); this.againUi(); $('#result').classList.remove('hide'); $('#again').focus({ preventScroll: true }); }
     if (!this.statsSaved) { this.statsSaved = true; const s = this.match.sim; saveRound({ seed: s.seed, winner: s.winner, reason: s.endReason, seconds: +s.time.toFixed(2), me: this.me, ...s.stats }); }
   }
-  render() { const c = this.orbit.cam, L = this.island; if (this.mode === 'lobby') { const r = this.parlor; if (!this.post) { this.renderer.toneMappingExposure = r.exposure * 1.05; this.renderer.render(r.scene, c); return; } const p = this.post; p.shafts = 0; p.warmth = 0.85; p.bloom = 0.42; p.render(r.scene, c, performance.now() / 1000, r.exposure, r.warm); return; } if (!this.post) { this.renderer.toneMappingExposure = L.exposure; this.renderer.render(this.scene, c); return; }
+  render() { const c = this.orbit.cam, L = this.island; if (this.mode === 'lobby') { const r = net.room ? this.parlor : this.vista; if (!this.post) { this.renderer.toneMappingExposure = r.exposure * 1.05; this.renderer.render(r.scene, c); return; } const p = this.post; p.shafts = 0; p.warmth = net.room ? 0.85 : 0.55; p.bloom = net.room ? 0.42 : 0.5; p.render(r.scene, c, performance.now() / 1000, r.exposure, r.warm); return; } if (!this.post) { this.renderer.toneMappingExposure = L.exposure; this.renderer.render(this.scene, c); return; }
     const p = this.post, v = L.sunDir.clone().multiplyScalar(400).add(c.position).project(c), f = new V(); c.getWorldDirection(f); const face = f.dot(L.sunDir), out = Math.max(Math.abs(v.x), Math.abs(v.y)); p.sunScreen.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5); p.shafts = face > 0 ? THREE.MathUtils.smoothstep(face, 0.25, 0.75) * (1 - THREE.MathUtils.smoothstep(out, 1.05, 1.7)) * (0.75 + L.dusk * 0.35) : 0; p.warmth = 0.4 + L.dusk * 0.6; p.bloom = 0.34 + L.dusk * 0.2; p.render(this.scene, c, performance.now() / 1000, L.exposure, L.sun.color); }
 }
 
@@ -207,12 +211,19 @@ function settingsUi() {
   $<HTMLSelectElement>('#s-q').value = set.quality;
   $('#set').oninput = (e) => { const t = e.target as HTMLInputElement, n = +t.value; if (t.id === 's-sens') set.sens = n; else if (t.id === 's-inv') set.invertY = t.checked; else if (t.id === 's-shake') set.shake = t.checked; else if (t.id === 's-hc') set.contrast = t.checked; else if (t.id === 's-cap') set.captions = t.checked; else if (t.id === 's-mute') set.vol.mute = t.checked; else if (t.id === 's-q') { set.quality = t.value as typeof set.quality; game.tune(); game.resize(); } else if (t.id.startsWith('v-')) (set.vol as unknown as Record<string, number>)[t.id.slice(2)] = n; game.audio.apply(); saveSettings(set); };
 }
-const PROMISE = { solo: '길은 함께 열어요. 열기구는 한 자리예요.', duo: '둘이 한 팀! 먼저 열기구에 타는 팀이 이겨요.', trio: '셋이 한 팀! 먼저 열기구에 타는 팀이 이겨요.' }, MODE_NAME = { solo: '개인전', duo: '2대2 팀전', trio: '3대3 팀전' };
+const PROMISE = { solo: '길은 함께, 열기구는 한 자리', duo: '둘이 한 팀, 먼저 떠나는 팀이 이겨요', trio: '셋이 한 팀, 먼저 떠나는 팀이 이겨요' }, MODE_NAME = { solo: '개인전', duo: '2대2 팀전', trio: '3대3 팀전' };
 function modeUi() { document.querySelectorAll<HTMLButtonElement>('.mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === (b.closest('#n2') && net.room ? net.room.mode : set.mode)))); $('.promise').textContent = PROMISE[set.mode]; }
 const setMode = (m: GameMode) => { if (set.mode === m) return; set.mode = m; set.slot %= MODES[m].size; saveSettings(set); modeUi(); pickUi(); if (game.mode === 'lobby') { const on = !$('#net').classList.contains('hide'); game.lobby(); if (on) netUi(); } };
 document.querySelectorAll<HTMLElement>('.mode').forEach((el) => (el.onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; game.audio.unlock(); game.audio.ui(); if (el.closest('#n2')) net.say({ t: 'mode', mode: b.dataset.m }); else setMode(b.dataset.m as GameMode); }));
-function pickUi() { const { size, half } = MODES[set.mode]; $('#pick').className = set.mode; const th = game.parlor.thumbs; $('#pick').innerHTML = CHARS.slice(0, size).map((c, i) => `<button data-s="${i}" aria-pressed="${i === set.slot}" aria-label="${i + 1}번 ${NAMES[c]}${half ? ', ' + TEAMS[teamOf(i, set.mode)].name : ''}" style="--t:${half ? TEAMS[teamOf(i, set.mode)].color : '#8a6240'}"><img src="${th[i % 3]}" alt="">${badge(i, c)}</button>`).join(''); const t = half ? teamOf(set.slot, set.mode) : -1; $('#card').innerHTML = `${badge(set.slot, CHARS[set.slot])}<b>${esc(set.name || NAMES[CHARS[set.slot]])}</b><span style="--t:${t < 0 ? '#c99a68' : TEAMS[t].color}">${t < 0 ? '개인전' : teamIcon(t) + TEAMS[t].name}</span>`; }
-$('#pick').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; set.slot = +b.dataset.s!; saveSettings(set); game.audio.unlock(); game.audio.ui(); pickUi(); if (game.mode === 'lobby') { game.me = set.slot; game.parlor.wave(set.slot); } };
+function pickUi() { const { size, half } = MODES[set.mode]; $('#pick').className = set.mode; const th = game.parlor.thumbs; $('#pick').innerHTML = CHARS.slice(0, size).map((c, i) => `<button data-s="${i}" aria-pressed="${i === set.slot}" aria-label="${i + 1}번 ${NAMES[c]}${half ? ', ' + TEAMS[teamOf(i, set.mode)].name : ''}" style="--t:${half ? TEAMS[teamOf(i, set.mode)].color : '#8a6240'}"><img src="${th[i % 3]}" alt="">${badge(i, c)}</button>`).join(''); const t = half ? teamOf(set.slot, set.mode) : -1, c = CHARS[set.slot]; $('#me').innerHTML = `<img src="${th[set.slot % 3]}" alt=""><b>${esc(set.name || '이름 없는 원숭이')}</b><small>${t < 0 ? '개인전' : teamIcon(t) + TEAMS[t].name} · ${set.slot + 1}번 ${NAMES[c]}</small>`; }
+/** 원숭이와 이름을 고르는 서랍 */
+function drawer(on: boolean) { $('#drawer').classList.toggle('hide', !on); $<HTMLInputElement>('#hname').value = set.name; document.querySelectorAll<HTMLElement>('.tabs [data-t]').forEach((b) => b.setAttribute('aria-current', String((b.dataset.t === 'pick') === on))); }
+$('.tabs').addEventListener('click', (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-t]')?.dataset.t; if (!t) return; game.audio.unlock(); game.audio.ui(); drawer(t === 'pick' && $('#drawer').classList.contains('hide')); });
+$('#me').onclick = () => { game.audio.unlock(); game.audio.ui(); drawer($('#drawer').classList.contains('hide')); };
+$('#hname').onchange = () => { set.name = $<HTMLInputElement>('#hname').value.trim(); saveSettings(set); pickUi(); }; $('#hname').onkeydown = (e) => { if (e.key === 'Enter') { (e.target as HTMLElement).blur(); drawer(false); } };
+function muteUi() { $('#mute').innerHTML = `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h5l7-6v20l-7-6H5Z"/>${set.vol.mute ? '<path d="M22 12l7 8M29 12l-7 8"/>' : '<path d="M21 12c2 2 2 6 0 8M25 9c4 4 4 10 0 14"/>'}</svg>`; $('#mute').setAttribute('aria-pressed', String(set.vol.mute)); }
+$('#mute').onclick = () => { set.vol.mute = !set.vol.mute; saveSettings(set); game.audio.unlock(); game.audio.apply(); muteUi(); settingsUi(); };
+$('#pick').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; set.slot = +b.dataset.s!; saveSettings(set); game.audio.unlock(); game.audio.ui(); pickUi(); if (game.mode === 'lobby') { game.me = set.slot; game.vista.wave(); } };
 /** 휴대폰: 전체 화면을 시도한다. 방향은 고정하지 않아 세로와 가로 모두 된다 */
 const wide = () => { if (!TOUCH) return; try { void document.documentElement.requestFullscreen?.().catch(() => {}); } catch { /* 지원하지 않는 기기 */ } };
 const intro = new Intro(TOUCH);
@@ -238,13 +249,13 @@ async function rooms() {
   if (h !== listKey) $('#rooms').innerHTML = listKey = h; clearTimeout(listT); listT = window.setTimeout(rooms, 5000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void rooms(); });
-function netUi(on = true) { $('#net').classList.toggle('hide', !on); $('#title').classList.toggle('hide', on || game.mode !== 'lobby'); $('#n1').classList.toggle('hide', !!net.room); $('#n2').classList.toggle('hide', !net.room); $('#net').classList.toggle('room', !!net.room); $('#tag').textContent = net.room ? '기다리는 방' : '원숭이 응접실'; if (on && !net.room) void rooms(); }
+function netUi(on = true) { $('#net').classList.toggle('hide', !on); $('#title').classList.toggle('hide', on || game.mode !== 'lobby'); $('#n1').classList.toggle('hide', !!net.room); $('#n2').classList.toggle('hide', !net.room); $('#net').classList.toggle('room', !!net.room); drawer(false); if (on && !net.room) void rooms(); }
 function roomUi() {
   const r = net.room; if (!r) return; mark(r.code); $('#net').classList.remove('auto'); const mine = r.seats.find((s) => s.slot === r.you)?.name ?? ''; if (document.activeElement !== $('#rname')) $<HTMLInputElement>('#rname').value = mine; if (game.mode === 'result') game.againUi(); if (game.mode !== 'lobby') { game.names = CHARS.map((c, i) => r.seats.find((q) => q.slot === i)?.name ?? NAMES[c] + ' 봇'); return; }
   netUi(); $('#code').textContent = r.code; const { size, half } = MODES[r.mode]; game.seat(); modeUi(); $('#n2 .mode').classList.toggle('lock', !net.host); document.querySelectorAll<HTMLButtonElement>('#n2 .mode button').forEach((b) => (b.disabled = !net.host || r.seats.length > MODES[b.dataset.m as GameMode].size)); $('#seats').innerHTML = CHARS.slice(0, size).map((c, i) => { const head = half && i % half === 0 ? `<h4 class="tm${i / half}" style="--t:${TEAMS[i / half].color}">${teamIcon(i / half)}${TEAMS[i / half].name}</h4>` : ''; const s = r.seats.find((q) => q.slot === i); return head + `<button data-s="${i}" class="${s ? (i === r.you ? 'me' : '') : 'bot'}">${badge(i, c)}<span>${s ? esc(s.name) : '빈자리'}<small>${s ? (s.host ? '방장' : '준비됨') : '봇이 채워요'}</small></span></button>`; }).join('');
   const h = net.host; $('#ngo').classList.toggle('hide', !h); $('#nnote').textContent = h ? (r.seats.length > 1 ? `${r.seats.length}명 모였어요` : '친구를 기다리거나 바로 시작해요') : r.phase === 'play' ? '경기 중이에요' : '방장이 시작하면 열려요'; game.parlor.update(0); game.plates(); if (set.slot !== r.you) { set.slot = r.you; saveSettings(set); pickUi(); }
 }
-$('#online').onclick = async () => { game.audio.unlock(); if (!intro.seen) { await film(); game.audio.resume(false); } why(''); nn.value = set.name || nick(); netUi(); };
+$('#online').onclick = async () => { drawer(false); game.audio.unlock(); if (!intro.seen) { await film(); game.audio.resume(false); } why(''); nn.value = set.name || nick(); netUi(); };
 $('#nback').onclick = () => { net.leave(); mark(null); netUi(false); }; $('#nleave').onclick = () => { net.leave(); mark(null); why(''); nn.value = set.name || nick(); netUi(); };
 $('#rname').onchange = () => { const i = $<HTMLInputElement>('#rname'), v = i.value.trim(); if (!v) return; set.name = net.name = v; saveSettings(set); net.say({ t: 'name', name: v }); }; $('#rname').onkeydown = (e) => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); };
 $('#rooms').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) enter('join', b.dataset.c!); };
@@ -257,8 +268,8 @@ net.onState = (s, m) => { document.querySelectorAll<HTMLButtonElement>('#nmake,#
 net.onRoom = roomUi; net.onBegin = (seed, round, mode) => game.begin(seed, round, mode);
 if (!NetClient.available()) $('#online').classList.add('hide');
 $('#help').onclick = () => { game.audio.unlock(); $('#ptitle').textContent = '조작과 설정'; $('#resume').textContent = '닫기'; $('#quit').classList.add('hide'); $('#pause').classList.remove('hide'); $('#resume').focus({ preventScroll: true }); };
-$('#resume').onclick = () => game.resume(); $('#quit').onclick = () => { game.paused = false; game.audio.resume(false); net.leave(); mark(null); game.lobby(); };
-pickUi(); settingsUi(); modeUi();
+$('#resume').onclick = () => { game.resume(); muteUi(); }; $('#quit').onclick = () => { game.paused = false; game.audio.resume(false); net.leave(); mark(null); game.lobby(); };
+pickUi(); settingsUi(); modeUi(); muteUi();
 
 const q = new URLSearchParams(location.search);
 // 초대 링크: 묻지 않고 바로 방으로 들어간다. 이름은 방 안에서 바꿀 수 있다
