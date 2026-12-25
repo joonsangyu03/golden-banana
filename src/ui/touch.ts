@@ -1,7 +1,7 @@
 import type { OrbitCam } from '../render/camera';
 import type { Settings } from './settings';
 export const isTouch = () => matchMedia('(hover: none) and (pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches);
-type Btn = 'jump' | 'use' | 'attack' | 'grab' | 'item' | 'ping';
+export type Btn = 'jump' | 'use' | 'attack' | 'grab' | 'item' | 'ping' | 'two' | 'ult';
 const ICON: Record<string, string> = {
   jump: '<path d="M20 34V9M9 19 20 8l11 11" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
   push: '<path d="M12 20h13M20 12l8 8-8 8" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 10v20" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
@@ -15,7 +15,7 @@ export class TouchPad {
   x = 0; y = 0; held = new Set<Btn>(); latch = new Set<Btn>(); used = false; private root: HTMLElement; private stick: HTMLElement; private nub: HTMLElement; private ac = new AbortController(); private sid = -1; private lid = -1; private ox = 0; private oy = 0; private lx = 0; private ly = 0; private hold = '';
   constructor(private cam: OrbitCam, private set: Settings) {
     const r = (this.root = document.querySelector('#touch') as HTMLElement), o = { signal: this.ac.signal, passive: false } as const;
-    r.innerHTML = `<div id="stick"><i></i></div>` + (['jump', 'attack', 'use', 'grab', 'item', 'ping'] as Btn[]).map((b) => `<button data-b="${b}" aria-label="${{ jump: '점프', attack: '밀기 또는 던지기', use: '행동', grab: '잡기', item: '간식 쓰기', ping: '핑' }[b]}"><svg viewBox="0 0 40 40">${ICON[b === 'attack' ? 'push' : b] ?? ''}</svg></button>`).join('');
+    r.innerHTML = `<div id="stick"><i></i></div>` + (['jump', 'attack', 'use', 'grab', 'item', 'ping', 'two', 'ult'] as Btn[]).map((b) => `<button data-b="${b}" aria-label="${{ jump: '점프', attack: '밀기 또는 던지기', use: '행동', grab: '잡기', item: '간식 쓰기', ping: '핑', two: '두 번째 기술', ult: '궁극기' }[b]}"><svg viewBox="0 0 40 40">${ICON[b === 'attack' ? 'push' : b] ?? ''}</svg></button>`).join('');
     this.stick = r.querySelector('#stick')!; this.nub = this.stick.querySelector('i')!;
     r.addEventListener('pointerdown', (e) => { e.preventDefault(); this.used = true; const b = (e.target as HTMLElement).closest('button')?.dataset.b as Btn | undefined; try { r.setPointerCapture(e.pointerId); } catch { /* 합성 이벤트 */ }
       if (b) { this.held.add(b); this.latch.add(b); this.ids.set(e.pointerId, b); r.querySelector(`[data-b=${b}]`)!.classList.add('on'); if (b === 'attack' || b === 'jump') { this.lid = this.lid < 0 ? e.pointerId : this.lid; this.lx = e.clientX; this.ly = e.clientY; } return; }
@@ -27,6 +27,8 @@ export class TouchPad {
   private ids = new Map<number, Btn>();
   /** 손에 든 것과 상황에 맞춰 버튼 모양을 바꾼다 */
   face(o: { use: boolean; hold: boolean; item: string; fight: boolean; cd: number; arm: string; ammo: number }) { const k = JSON.stringify(o); if (k === this.hold) return; this.hold = k; const q = (b: string) => this.root.querySelector(`[data-b=${b}]`) as HTMLElement; q('use').classList.toggle('hot', o.use); const at = q('attack'), arm = !o.hold && !!o.arm; at.innerHTML = arm ? `${o.arm}<em>${o.ammo}</em>` : `<svg viewBox="0 0 40 40">${ICON[o.hold ? 'throw' : 'push']}</svg>`; at.classList.toggle('arm', arm); at.classList.toggle('dim', !o.fight && !o.hold && !arm); q('grab').classList.toggle('dim', !o.fight || o.hold); q('item').innerHTML = o.item; q('item').classList.toggle('dim', !o.item); q('attack').style.setProperty('--cd', String(o.cd)); }
+  /** 기술 칸 세 개의 그림과 남은 시간. 오픈월드와 술래잡기에서 쓴다 */
+  skills(l: { b: Btn; icon: string; cd: number; on: boolean }[]) { for (const s of l) { const e = this.root.querySelector(`[data-b=${s.b}]`) as HTMLElement; if (e.dataset.k !== s.icon) { e.dataset.k = s.icon; e.innerHTML = s.icon; } e.style.setProperty('--cd', String(s.cd)); e.classList.toggle('dim', !s.on); e.classList.toggle('full', s.b === 'ult' && s.on && s.cd <= 0); } }
   clear() { this.held.clear(); this.latch.clear(); this.x = this.y = 0; this.sid = this.lid = -1; this.ids.clear(); this.stick.classList.remove('on'); this.root.querySelectorAll('.on').forEach((b) => b.classList.remove('on')); }
   dispose() { this.ac.abort(); this.root.innerHTML = ''; }
 }

@@ -157,7 +157,7 @@ export class Trek {
       case 'blink': { this.emit('poof'); for (let n = 0; n < 14; n++) { this.x += S * 0.5; this.z += C * 0.5; this.y = Math.max(this.y, height(this.x, this.z)); push(this, 0.45); } this.y = height(this.x, this.z); this.inv = Math.max(this.inv, 0.5); this.boost = 4 + lv; this.emit('poof'); break; }
       case 'koi': for (let n = 0; n < 7; n++) { const o = (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 2.1; put({ k: 'koi', x: this.x - S * 3 + C * o, z: this.z - C * 3 - S * o, d: 1.5, t: -Math.abs(o) * 0.05, r: 1.9, dmg: D * 2 + 5, n }); } break;
       case 'nine': this.nine = 6; break;
-      case 'tree': put({ k: 'tree', d: 8, r: 9, dmg: D, x: this.x + S * 2, z: this.z + C * 2, n: 0 }); break;
+      case 'tree': put({ k: 'tree', d: 8, r: 9, dmg: D, x: this.x + S * 1.4 - C * 3, z: this.z + C * 1.4 + S * 3, n: 0 }); break;
       case 'stop': this.stop = 6; this.emit('stop', undefined, undefined, undefined, 1); break;
     }
   }

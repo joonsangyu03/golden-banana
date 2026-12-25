@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXPECT, ODDS, ODDS_TOTAL, buy, buySkin, crack, draw, equip, fresh, learn, peel, pct, study, type Who } from '../src/open/eco';
-import { CORE, EDEN, FILMS, GRAVE, KIDS, LOGS, NPCS, PARTS, SOLIDS, SWITCHES, WORLD, ZONES, height } from '../src/open/land';
+import { CORE, EDEN, FILMS, GRAVE, KIDS, LOGS, NPCS, PARTS, SOLIDS, SWITCHES, WORLD, height } from '../src/open/land';
 import { REST, Trek } from '../src/open/trek';
 import { END } from '../src/open/story';
 import { KIND, KINDS, type Kind } from '../src/open/foes';

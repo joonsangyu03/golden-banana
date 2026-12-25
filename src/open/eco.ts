@@ -51,3 +51,5 @@ export function equip(s: Save, who: Who, id: string, slot: 0 | 1) { const k = sk
 export function learn(s: Save, id: string) { if (s.skills[id]) return; s.skills[id] = 1; const k = skill(id); if (!k.ult) for (const w of ['maru', 'miho'] as Who[]) if ((k.who === 'both' || k.who === w) && !s.slots[w][1]) s.slots[w][1] = id; }
 /** 기술서를 사거나 배운 기술을 한 단계 다듬는다 */
 export function study(s: Save, id: string): string { const k = skill(id), lv = s.skills[id] ?? 0; if (!lv) { if (k.how !== 'book') return `${k.from}에서 배워요`; if (s.bananas < k.cost!) return `바나나가 ${k.cost! - s.bananas}개 모자라요`; s.bananas -= k.cost!; learn(s, id); return ''; } if (lv >= MAXLV) return '더 다듬을 데가 없어요'; const b = HONE.bananas[lv - 1], c = HONE.scrap[lv - 1]; if (s.bananas < b) return `바나나가 ${b - s.bananas}개 모자라요`; if (s.scrap < c) return `고철이 ${c - s.scrap}개 모자라요`; s.bananas -= b; s.scrap -= c; s.skills[id]++; return ''; }
+/** 지금 입은 옷 */
+export const worn = (s: Save, w: Who = s.who ?? 'maru') => s.wear[w];
