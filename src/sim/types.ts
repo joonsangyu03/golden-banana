@@ -7,7 +7,7 @@ export interface Cmd {
 }
 export const IDLE: Cmd = { mx: 0, mz: 0, aim: Math.PI, jump: false, use: false, attack: false, grab: false, ping: false, item: false, emote: 0 };
 
-export type UseKind = 'board' | 'rescue' | 'handle' | 'pulley' | 'pickup' | 'coconut';
+export type UseKind = 'board' | 'rescue' | 'handle' | 'pulley' | 'pickup' | 'coconut' | 'weapon';
 export interface UseTarget { kind: UseKind; a: number; b: number }
 
 export type BananaState = 'LOCKED' | 'FREE' | 'HELD' | 'AIRBORNE' | 'BOARDING' | 'ENDED';
@@ -30,6 +30,7 @@ export interface Player {
   use: UseTarget | null; useTicks: number; pickBuf: number;
   zone: Zone; coconut: number;
   pingCd: number; throwAnim: number;
+  weapon: number; ammo: number; wcd: number; swing: number; daze: number; dazeT: number;
   item: number; boost: number; bubble: number; emote: number; emoteT: number;
 }
 
@@ -37,13 +38,15 @@ export interface Banana {
   state: BananaState; owner: number | null;
   x: number; y: number; z: number; vx: number; vy: number; vz: number;
   boardTicks: number; air: number; returning: number; rx: number; rz: number;
-  lastOwner: number | null; lock: number;
+  lastOwner: number | null; lock: number; pass: boolean;
 }
 export interface Coconut { x: number; y: number; z: number; vx: number; vy: number; vz: number; owner: number; air: boolean; gone: boolean }
 
 export interface Snack { spot: number; kind: number; cd: number }         // cd>0이면 아직 비어 있다
 export interface Peel { x: number; y: number; z: number; owner: number; age: number }
 export interface Nut { x: number; y: number; z: number; vx: number; vy: number; vz: number; owner: number; life: number }
+export interface Crate { spot: number; kind: number; cd: number }
+export interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; owner: number; kind: number; life: number }
 export type MoodType = '' | 'float' | 'slip' | 'gust';
 /** 결과 화면 칭호용 개인 기록 */
 export interface Tally { hits: number; falls: number; saves: number; picks: number; hold: number; slips: number; snacks: number; hurt: number }
@@ -55,7 +58,7 @@ export type EventType =
   | 'banana.spawn' | 'banana.pick' | 'banana.drop' | 'banana.throw' | 'banana.land' | 'banana.return' | 'banana.returned'
   | 'floor.warn' | 'floor.collapse' | 'balloon.ready' | 'board.start' | 'board.cancel' | 'round.win' | 'round.fail'
   | 'ping' | 'coconut.pick' | 'coconut.throw' | 'coconut.land' | 'target.hit'
-  | 'snack.pick' | 'snack.use' | 'slip' | 'bubble.pop' | 'nut.hit' | 'pad.bounce' | 'mood.start' | 'mood.end' | 'emote';
+  | 'snack.pick' | 'snack.use' | 'slip' | 'bubble.pop' | 'nut.hit' | 'pad.bounce' | 'weapon.pick' | 'weapon.fire' | 'weapon.empty' | 'weapon.hit' | 'boom' | 'pass' | 'mood.start' | 'mood.end' | 'emote';
 export interface SimEvent {
   id: number; roundId: number; tick: number; type: EventType;
   slot?: number; other?: number; x?: number; y?: number; z?: number; info?: string; n?: number;

@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { isMode } from '../src/sim/config';
 import { Room, type Seat, type Sock } from '../src/net/room';
 
 // 판정 서버. Vercel Sandbox 안에서 돌고, 로컬에서는 npm run server로 띄운다
@@ -15,14 +16,14 @@ wss.on('connection', (ws: WebSocket) => {
   ws.on('message', (d, bin) => {
     if (--budget < 0) return; const b = d as Buffer;
     if (bin) { if (room && seat) room.onBinary(seat, b); return; }
-    let m: { t?: string; name?: string; code?: string; token?: string; slot?: number; open?: boolean }; try { m = JSON.parse(b.toString()); } catch { return; } if (!m || typeof m !== 'object') return;
+    let m: { t?: string; name?: string; code?: string; token?: string; slot?: number; open?: boolean; mode?: string }; try { m = JSON.parse(b.toString()); } catch { return; } if (!m || typeof m !== 'object') return;
     if (m.t === 'time') return say({ t: 'time' });
     if (m.t === 'leave') return out(true);
     if (m.t === 'create' || m.t === 'quick' || m.t === 'join') {
       out(true); let r: Room | undefined;
       if (m.t === 'join') { r = rooms.get(String(m.code ?? '').toUpperCase()); if (!r) return say({ t: 'no', why: '그런 방이 없어요. 코드를 확인해 주세요' }); }
-      if (m.t === 'quick') r = [...rooms.values()].filter((x) => x.open && x.seats.length < 6 && x.live > 0).sort((a, z) => (a.phase === 'play' ? 1 : 0) - (z.phase === 'play' ? 1 : 0) || z.live - a.live)[0];
-      if (!r) { if (rooms.size >= MAX_ROOMS) return say({ t: 'no', why: '지금은 방이 가득해요. 잠시 뒤에 다시 해 주세요' }); r = new Room(code(), m.t === 'quick' || m.open !== false); rooms.set(r.code, r); }
+      if (m.t === 'quick') r = [...rooms.values()].filter((x) => x.open && x.seats.length < x.cap && x.live > 0).sort((a, z) => (a.phase === 'play' ? 1 : 0) - (z.phase === 'play' ? 1 : 0) || z.live - a.live)[0];
+      if (!r) { if (rooms.size >= MAX_ROOMS) return say({ t: 'no', why: '지금은 방이 가득해요. 잠시 뒤에 다시 해 주세요' }); r = new Room(code(), m.t === 'quick' || m.open !== false, isMode(m.mode) ? m.mode : 'solo'); rooms.set(r.code, r); }
       const s = r.join(sock, m.name ?? '', String(m.token ?? ''), Number.isInteger(m.slot) ? m.slot! : -1); if (typeof s === 'string') return say({ t: 'no', why: s }); room = r; seat = s; return;
     }
     if (room && seat) room.onText(seat, m);

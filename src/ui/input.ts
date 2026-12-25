@@ -4,7 +4,7 @@ import { IDLE, type Cmd } from '../sim/types';
 import type { OrbitCam } from '../render/camera';
 import type { Settings } from './settings';
 import type { TouchPad } from './touch';
-import { HIT, ITEM } from '../sim/config';
+import { ARMS, HIT, ITEM, WEAPON } from '../sim/config';
 
 /** 키보드·마우스와 패드를 Cmd로 바꾼다. 틱 사이에 눌렀다 뗀 입력도 한 번은 전달한다 */
 export class HumanController implements Controller {
@@ -43,7 +43,10 @@ export class HumanController implements Controller {
     const em = this.emoteTap; this.emoteTap = 0; if (em) c.emote = em;
     if (t) { // 터치는 조준이 어려워 가까운 상대 쪽으로 돌려 준다
       this.device = 'touch'; c.jump ||= tb('jump'); c.use ||= tb('use'); c.attack ||= tb('attack'); c.grab ||= tb('grab'); c.item ||= tb('item'); c.ping ||= tb('ping'); t.latch.clear(); const p = s.players[slot];
-      if (c.attack || c.grab || c.item) { const reach = c.item && p.item === ITEM.nut ? 9 : HIT.pushRange + 1.1; let best = 1e9; c.aim = l > 0.2 ? Math.atan2(c.mx, c.mz) : p.yaw; if (!s.holding(p)) for (const o of s.players) { const d = Math.hypot(o.x - p.x, o.z - p.z); if (o === p || d > reach || !s.vulnerable(o)) continue; const w = d - (s.banana.owner === o.slot ? 4 : 0); if (w < best) { best = w; c.aim = Math.atan2(o.x - p.x, o.z - p.z); } } else if (l < 0.2) c.aim = a; }
+      if (c.attack || c.grab || c.item) { const armed = c.attack && p.weapon > 0, reach = armed ? Math.min(16, ARMS[p.weapon].reach * 0.9 + (p.weapon === WEAPON.sword ? 0.8 : 0)) : c.item && p.item === ITEM.nut ? 9 : HIT.pushRange + 1.1; let best = 1e9; c.aim = l > 0.2 ? Math.atan2(c.mx, c.mz) : p.yaw; if (armed && l < 0.2) c.aim = a; if (!s.holding(p)) for (const o of s.players) { const d = Math.hypot(o.x - p.x, o.z - p.z); if (o === p || d > reach || !s.vulnerable(o) || s.ally(o.slot, slot)) continue; const off = Math.abs(((Math.atan2(o.x - p.x, o.z - p.z) - a + 9.4248) % 6.2832) - 3.1416); if (armed && (off > 0.9 || !s.world.sight(p.x, p.z, o.x, o.z, p.y))) continue; const w = d + (armed ? off * 8 : 0) - (s.banana.owner === o.slot ? 4 : 0); if (w < best) { best = w; c.aim = Math.atan2(o.x - p.x, o.z - p.z); } } else if (l < 0.2) c.aim = a; }
+    }
+    else { // 마우스와 패드는 조준선 근처의 상대에게만 살짝 붙여 준다
+      const p = s.players[slot]; if (c.attack && p.weapon && p.weapon !== WEAPON.bomb && p.weapon !== WEAPON.sword) { let best = this.device === 'pad' ? 0.15 : 0.07; const r = Math.min(20, ARMS[p.weapon].reach); for (const o of s.players) { const d = Math.hypot(o.x - p.x, o.z - p.z); if (o === p || d > r || d < 1 || !s.vulnerable(o) || s.ally(o.slot, slot)) continue; const y = Math.atan2(o.x - p.x, o.z - p.z), off = Math.abs(((y - a + 9.4248) % 6.2832) - 3.1416); if (off < best && s.world.sight(p.x, p.z, o.x, o.z, p.y)) { best = off; c.aim = y; } } }
     }
     L.clear(); return { ...c, ...this.forced };
   }

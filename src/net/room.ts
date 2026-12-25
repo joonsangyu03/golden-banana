@@ -1,11 +1,12 @@
 import { Match } from '../bots/match';
 import type { Controller } from '../bots/bot';
 import { IDLE, type Cmd } from '../sim/types';
+import { MODES, isMode, type GameMode } from '../sim/config';
 import { encodeSim, Reader, syncCmd } from './codec';
 
 export interface Sock { send(d: string | Uint8Array): void; close(): void; buffered(): number }
 export interface Seat { token: string; name: string; sock: Sock | null; slot: number; lastSeen: number; net: NetController; host: boolean }
-export interface RoomCard { code: string; host: string; n: number; full: boolean; play: boolean }
+export interface RoomCard { code: string; host: string; n: number; cap: number; mode: GameMode; full: boolean; play: boolean }
 export const cleanName = (s: unknown) => (typeof s === 'string' ? s : '').replace(/[<>&"'`\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, '').replace(/\s+/g, ' ').trim().slice(0, 8) || '원숭이';
 const SNAP = 4; // 60Hz 중 4틱마다 → 초당 15번
 
@@ -26,16 +27,19 @@ export class NetController implements Controller {
 /** 방 하나. 시계, 규칙, 봇을 모두 여기서만 돌린다 */
 export class Room {
   seats: Seat[] = []; match: Match | null = null; phase: 'wait' | 'play' | 'done' = 'wait'; round = 0; doneAt = 0; touched = Date.now(); private events: unknown[] = []; private count = 0;
-  constructor(readonly code: string, readonly open: boolean) {}
+  constructor(readonly code: string, readonly open: boolean, public mode: GameMode = 'solo') {}
+  get cap() { return MODES[this.mode].size; }
+  /** 경기 중 나가서 30초 넘게 돌아오지 않은 자리는 비운다. 그 자리는 이미 봇이 맡고 있다 */
+  private prune() { this.seats = this.seats.filter((s) => s.sock || Date.now() - s.lastSeen < 30000); }
   get live() { return this.seats.filter((s) => s.sock).length; }
-  private freeSlot(want: number) { const used = new Set(this.seats.map((s) => s.slot)); if (want >= 0 && want < 6 && !used.has(want)) return want; for (let i = 0; i < 6; i++) if (!used.has(i)) return i; return -1; }
+  private freeSlot(want: number) { const used = new Set(this.seats.map((s) => s.slot)); if (want >= 0 && want < this.cap && !used.has(want)) return want; for (let i = 0; i < this.cap; i++) if (!used.has(i)) return i; return -1; }
 
   join(sock: Sock, name: string, token: string, want: number): Seat | string {
     this.touched = Date.now(); const back = this.seats.find((s) => s.token === token && token.length > 8);
     if (back) { // 같은 슬롯으로 복귀. 봇 입력을 먼저 끊는다
       if (back.sock && back.sock !== sock) back.sock.close(); back.sock = sock; back.lastSeen = Date.now(); back.net.reset(); if (this.match && this.phase === 'play') this.match.replace(back.slot, back.net); this.sync(); if (this.phase === 'play') this.begin(back); return back; // 자리 정보를 먼저 보내야 화면이 내 슬롯을 안다
     }
-    if (this.seats.length >= 6) return '방이 가득 찼어요';
+    this.prune(); if (this.seats.length >= this.cap) return '방이 가득 찼어요';
     const seat: Seat = { token: crypto.randomUUID(), name: cleanName(name), sock, slot: this.freeSlot(want), lastSeen: Date.now(), net: new NetController(), host: !this.seats.some((s) => s.host && s.sock) }; this.seats.push(seat);
     if (this.phase === 'play' && this.match) this.match.replace(seat.slot, seat.net); // 진행 중이면 봇 자리를 이어받는다
     this.sync(); if (this.phase === 'play' && this.match) this.begin(seat); return seat;
@@ -48,17 +52,18 @@ export class Room {
   }
   private tell(s: Seat, o: unknown) { s.sock?.send(JSON.stringify(o)); }
   cast(o: unknown) { const d = JSON.stringify(o); for (const s of this.seats) s.sock?.send(d); }
-  info() { return { code: this.code, open: this.open, phase: this.phase, round: this.round, seats: this.seats.map((s) => ({ slot: s.slot, name: s.name, host: s.host, on: !!s.sock })) }; }
+  info() { return { code: this.code, open: this.open, mode: this.mode, phase: this.phase, round: this.round, seats: this.seats.map((s) => ({ slot: s.slot, name: s.name, host: s.host, on: !!s.sock })) }; }
   /** 방 목록 한 줄. 토큰이나 접속 정보는 넣지 않는다 */
-  card(): RoomCard { return { code: this.code, host: this.seats.find((s) => s.host)?.name ?? this.seats[0]?.name ?? '', n: this.live, full: this.seats.length >= 6, play: this.phase === 'play' }; }
+  card(): RoomCard { this.prune(); return { code: this.code, host: this.seats.find((s) => s.host)?.name ?? this.seats[0]?.name ?? '', n: this.live, cap: this.cap, mode: this.mode, full: this.seats.length >= this.cap, play: this.phase === 'play' }; }
   sync() { for (const s of this.seats) this.tell(s, { t: 'room', ...this.info(), you: s.slot, token: s.token }); }
-  private begin(s: Seat) { this.tell(s, { t: 'begin', seed: this.match!.sim.seed, round: this.round }); s.sock?.send(encodeSim(this.match!.sim, s.net.ack, this.count)); }
+  private begin(s: Seat) { this.tell(s, { t: 'begin', seed: this.match!.sim.seed, round: this.round, mode: this.mode }); s.sock?.send(encodeSim(this.match!.sim, s.net.ack, this.count)); }
 
-  onText(seat: Seat, m: { t?: string; slot?: number; name?: string }) {
+  onText(seat: Seat, m: { t?: string; slot?: number; name?: string; mode?: string }) {
     this.touched = Date.now();
     if (m.t === 'start' && seat.host && this.phase !== 'play') this.start();
+    else if (m.t === 'mode' && seat.host && this.phase !== 'play' && isMode(m.mode)) { if (this.seats.length > MODES[m.mode].size) return; this.mode = m.mode; for (const s of this.seats) if (s.slot >= this.cap) s.slot = this.freeSlot(-1); this.sync(); }
     else if (m.t === 'name' && typeof m.name === 'string' && m.name.trim()) { seat.name = cleanName(m.name); this.sync(); }
-    else if (m.t === 'slot' && this.phase !== 'play' && Number.isInteger(m.slot) && m.slot! >= 0 && m.slot! < 6 && !this.seats.some((s) => s.slot === m.slot)) { seat.slot = m.slot!; this.sync(); }
+    else if (m.t === 'slot' && this.phase !== 'play' && Number.isInteger(m.slot) && m.slot! >= 0 && m.slot! < this.cap && !this.seats.some((s) => s.slot === m.slot)) { seat.slot = m.slot!; this.sync(); }
   }
   onBinary(seat: Seat, d: Uint8Array) { // [개수, 첫 seq, 입력...]
     if (this.phase !== 'play' || d.length < 6 || d.length > 400) return; const r = new Reader(d), n = r.i(), first = r.u(); if (n < 1 || n > 12) return;
@@ -67,7 +72,7 @@ export class Room {
   }
   start(seed = (Math.random() * 1e9) | 0) {
     this.seats = this.seats.filter((s) => s.sock); this.round++; this.phase = 'play'; this.count = 0; this.events = []; for (const s of this.seats) s.net.reset();
-    this.match = new Match({ seed, roundId: this.round }, new Map(this.seats.map((s) => [s.slot, s.net]))); this.sync(); for (const s of this.seats) this.begin(s);
+    this.match = new Match({ seed, roundId: this.round, mode: this.mode }, new Map(this.seats.map((s) => [s.slot, s.net]))); this.sync(); for (const s of this.seats) this.begin(s);
   }
   /** 60Hz마다 한 번 */
   tick() {

@@ -34,7 +34,11 @@ describe('P3 · 온라인', () => {
   test('이름에서 태그 문자를 지운다', () => { expect(cleanName('<b>안녕</b>')).toBe('b안녕/b'); expect(cleanName('   ')).toBe('원숭이'); expect(cleanName(3)).toBe('원숭이'); });
 });
 describe('방 목록과 이름', () => {
-  test('목록 한 줄에는 방장, 인원, 상태만 담고 토큰은 새지 않는다', () => { const mk = () => ({ send() {}, close() {}, buffered: () => 0 }); const r = new Room('ABCDE', true), s = r.join(mk(), '감독', '', 0) as Seat; r.join(mk(), '친구', '', 1); expect(r.card()).toEqual({ code: 'ABCDE', host: '감독', n: 2, full: false, play: false }); expect(JSON.stringify(r.card())).not.toContain(s.token); r.start(1); expect(r.card().play).toBe(true); });
+  test('팀전 방은 네 자리, 다섯째는 못 들어온다. 방장만 경기 방식을 바꾼다', () => {
+    const mk = () => ({ send() {}, close() {}, buffered: () => 0 }), r = new Room('ABCDE', true, 'duo'), s = [0, 1, 2, 3].map((i) => r.join(mk(), 'p' + i, '', 5) as Seat); expect(s.map((q) => q.slot)).toEqual([0, 1, 2, 3]); expect(typeof r.join(mk(), 'x', '', 0)).toBe('string');
+    r.onText(s[1], { t: 'mode', mode: 'solo' }); expect(r.mode).toBe('duo'); r.onText(s[0], { t: 'mode', mode: 'solo' }); expect(r.mode).toBe('solo'); const e = r.join(mk(), 'e', '', 5) as Seat; expect(e.slot).toBe(5); r.onText(s[0], { t: 'mode', mode: 'duo' }); expect(r.mode).toBe('solo'); r.leave(s[3], true); r.onText(s[0], { t: 'mode', mode: 'duo' }); expect(r.mode).toBe('duo'); expect(e.slot).toBe(3); r.start(5); expect(r.match!.sim.teams).toBe(true);
+  });
+  test('목록 한 줄에는 방장, 인원, 상태만 담고 토큰은 새지 않는다', () => { const mk = () => ({ send() {}, close() {}, buffered: () => 0 }); const r = new Room('ABCDE', true), s = r.join(mk(), '감독', '', 0) as Seat; r.join(mk(), '친구', '', 1); expect(r.card()).toEqual({ code: 'ABCDE', host: '감독', n: 2, cap: 6, mode: 'solo', full: false, play: false }); expect(JSON.stringify(r.card())).not.toContain(s.token); r.start(1); expect(r.card().play).toBe(true); });
   test('방 안에서 이름을 바꾸고, 빈 이름과 태그는 막는다', () => { const r = new Room('ABCDE', true), s = r.join({ send() {}, close() {}, buffered: () => 0 }, 'a', '', 0) as Seat; r.onText(s, { t: 'name', name: '<b>새이름' }); expect(s.name).toBe('b새이름'); r.onText(s, { t: 'name', name: '  ' }); expect(s.name).toBe('b새이름'); });
   test('경기 중에 새로 들어오면 자리 정보가 경기 시작보다 먼저 간다', () => { const got: string[] = []; const r = new Room('ABCDE', true); r.join({ send() {}, close() {}, buffered: () => 0 }, 'a', '', 0); r.start(1); r.join({ send: (d) => { if (typeof d === 'string') got.push(JSON.parse(d).t); }, close() {}, buffered: () => 0 }, 'b', '', 1); expect(got.slice(0, 2)).toEqual(['room', 'begin']); });
 });

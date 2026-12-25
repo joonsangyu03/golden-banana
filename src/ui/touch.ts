@@ -26,7 +26,7 @@ export class TouchPad {
   }
   private ids = new Map<number, Btn>();
   /** 손에 든 것과 상황에 맞춰 버튼 모양을 바꾼다 */
-  face(o: { use: boolean; hold: boolean; item: string; fight: boolean; cd: number }) { const k = JSON.stringify(o); if (k === this.hold) return; this.hold = k; const q = (b: string) => this.root.querySelector(`[data-b=${b}]`) as HTMLElement; q('use').classList.toggle('hot', o.use); q('attack').querySelector('svg')!.innerHTML = ICON[o.hold ? 'throw' : 'push']; q('attack').classList.toggle('dim', !o.fight && !o.hold); q('grab').classList.toggle('dim', !o.fight || o.hold); q('item').innerHTML = o.item; q('item').classList.toggle('dim', !o.item); q('attack').style.setProperty('--cd', String(o.cd)); }
+  face(o: { use: boolean; hold: boolean; item: string; fight: boolean; cd: number; arm: string; ammo: number }) { const k = JSON.stringify(o); if (k === this.hold) return; this.hold = k; const q = (b: string) => this.root.querySelector(`[data-b=${b}]`) as HTMLElement; q('use').classList.toggle('hot', o.use); const at = q('attack'), arm = !o.hold && !!o.arm; at.innerHTML = arm ? `${o.arm}<em>${o.ammo}</em>` : `<svg viewBox="0 0 40 40">${ICON[o.hold ? 'throw' : 'push']}</svg>`; at.classList.toggle('arm', arm); at.classList.toggle('dim', !o.fight && !o.hold && !arm); q('grab').classList.toggle('dim', !o.fight || o.hold); q('item').innerHTML = o.item; q('item').classList.toggle('dim', !o.item); q('attack').style.setProperty('--cd', String(o.cd)); }
   clear() { this.held.clear(); this.latch.clear(); this.x = this.y = 0; this.sid = this.lid = -1; this.ids.clear(); this.stick.classList.remove('on'); this.root.querySelectorAll('.on').forEach((b) => b.classList.remove('on')); }
   dispose() { this.ac.abort(); this.root.innerHTML = ''; }
 }

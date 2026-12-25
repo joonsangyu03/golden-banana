@@ -1,12 +1,13 @@
+import { writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { Match } from '../src/bots/match';
 import type { SimEvent } from '../src/sim/types';
 
 // 합격 기준: 시드 20개 봇 경기에서 정지·중복 승리·아이템 소실 없음
-test('시드 20개 봇 경기', () => {
+for (const mode of ['solo', 'duo', 'trio'] as const) test(`시드 20개 봇 경기: ${mode}`, () => {
   const rows: Record<string, unknown>[] = [];
   for (let seed = 1; seed <= 20; seed++) {
-    const m = new Match({ seed }), sim = m.sim, all: SimEvent[] = []; let lostFor = 0, worst = 0, stillMax = 0; const still = Array(6).fill(0), last = sim.players.map((p) => ({ x: p.x, z: p.z }));
+    const m = new Match({ seed, mode }), sim = m.sim, all: SimEvent[] = []; let lostFor = 0, worst = 0, stillMax = 0; const still = Array(6).fill(0), last = sim.players.map((p) => ({ x: p.x, z: p.z }));
     while (!sim.ended && m.frame < 24000) {
       all.push(...m.step());
       const b = sim.banana;
@@ -19,8 +20,8 @@ test('시드 20개 봇 경기', () => {
     expect(all.filter((e) => e.type === 'banana.spawn').length).toBe(1);
     expect(worst).toBeLessThanOrEqual(250);
     const at = (t: string) => { const e = all.find((q) => q.type === t); return e ? +(e.tick / 60).toFixed(1) : null; };
-    rows.push({ seed, bridge: at('bridge.open'), cliff: at('cliff.open'), spawn: at('banana.spawn'), end: +sim.time.toFixed(1), win: sim.winner === null ? '-' : sim.winner + 1, owner: sim.stats.ownerChanges, cancel: sim.stats.boardCancels, falls: sim.stats.falls, npc: sim.stats.npcRescues, resc: sim.stats.rescues, still: +(stillMax / 60).toFixed(1) });
+    rows.push({ seed, bridge: at('bridge.open'), cliff: at('cliff.open'), spawn: at('banana.spawn'), ready: at('balloon.ready'), end: +sim.time.toFixed(1), win: sim.winner === null ? '-' : sim.winner + 1, owner: sim.stats.ownerChanges, hits: sim.stats.hits, fire: all.filter((e) => e.type === 'weapon.fire').length, wpn: [1, 2, 3, 4, 5].map((k) => all.filter((e) => e.type === 'weapon.hit' && e.n === k).length).join('/'), pass: all.filter((e) => e.type === 'pass').length, cancel: sim.stats.boardCancels, falls: sim.stats.falls, npc: sim.stats.npcRescues, resc: sim.stats.rescues, still: +(stillMax / 60).toFixed(1) });
   }
-  console.table(rows);
-  console.log('시간 초과', rows.filter((r) => r.win === '-').length, '/ 20');
+  console.table(rows); writeFileSync(`/tmp/soak-${mode}.json`, JSON.stringify(rows));
+  console.log(mode, '시간 초과', rows.filter((r) => r.win === '-').length, '/ 20');
 });

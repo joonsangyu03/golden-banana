@@ -4,6 +4,7 @@ import type { Simulation } from '../sim/sim';
 import type { SimEvent } from '../sim/types';
 import { BALLOON, DOORS, PULLEYS, ROPES, TARGETS, type Region, type Solid } from '../sim/world';
 import { groundMat, hatchMat, seaMesh, shared, skyMesh, tod } from './materials';
+import { Arsenal } from './arms';
 import { Toys } from './toys';
 import { balloon, bananaMesh, crateBox, hedge, islandGeo, palm, rand, rock, ropeMat, smoothBall, wickerBasket, woods } from './props';
 
@@ -28,7 +29,7 @@ export class Island {
   balloon = balloon(); banana = bananaMesh(); private rings = new THREE.Group(); private boardRing: THREE.Mesh; private boardFill: THREE.Mesh; private cloth: THREE.Object3D[] = []; private plaza = wickerBasket(0.62, 0.42); private retRing: THREE.Mesh; private coco: THREE.Mesh[] = []; private targets: THREE.Group[] = []; private plates: { m: THREE.Mesh; i: number; k: number }[] = []; palms: THREE.Object3D[] = [];
   private balloonY = 17; rise = 0; private clock = 0; private gateB: THREE.Group; private gateBy = 0; private spin = 0; private tether = line(0.035); dusk = 0;
 
-  toys: Toys; exposure = 0.93; sunDir = new THREE.Vector3(); night = 0; private burner: THREE.PointLight | null = null; private glow: THREE.PointLight | null = null; private lamps = new THREE.MeshStandardMaterial({ color: '#ffe2b0', emissive: '#ff9a3c', emissiveIntensity: 0, roughness: 0.6 }); private flies: THREE.Points; private tNow = -1; keyMode: 'play' | 'lobby' = 'play';
+  toys: Toys; arms: Arsenal; puff = (_x: number, _y: number, _z: number) => {}; exposure = 0.93; sunDir = new THREE.Vector3(); night = 0; private burner: THREE.PointLight | null = null; private glow: THREE.PointLight | null = null; private lamps = new THREE.MeshStandardMaterial({ color: '#ffe2b0', emissive: '#ff9a3c', emissiveIntensity: 0, roughness: 0.6 }); private flies: THREE.Points; private tNow = -1; keyMode: 'play' | 'lobby' = 'play';
   constructor(private sim: Simulation, private scene: THREE.Scene, low = false) {
     scene.add(this.group); const G = this.group;
     this.foam = new THREE.DataTexture(new Uint8Array(96 * 144 * 4), 96, 144); this.foam.minFilter = this.foam.magFilter = THREE.LinearFilter; this.sea = seaMesh(this.foam, low ? 40 : 120); G.add(this.sky, this.sea, this.sun, this.sun.target, this.hemi);
@@ -68,7 +69,7 @@ export class Island {
     // 탑승 원
     const br = new THREE.Mesh(new THREE.RingGeometry(2.08, 2.2, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff7e8', transparent: true, opacity: 0.9, depthWrite: false })); br.position.set(0, 2.025, -43); this.boardRing = br; this.boardFill = new THREE.Mesh(new THREE.CircleGeometry(2.08, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ea7a63', transparent: true, opacity: 0.16, depthWrite: false })); this.boardFill.position.set(0, 2.02, -43); G.add(br, this.boardFill);
     this.balloon.position.set(BALLOON.x, 19, BALLOON.z); G.add(this.balloon, this.tether);
-    this.scatter(); this.toys = new Toys(sim, G);
+    this.scatter(); this.toys = new Toys(sim, G); this.arms = new Arsenal(sim, G, low);
     if (!low) { this.burner = new THREE.PointLight('#ff9340', 0, 17, 1.6); this.burner.position.y = 3.1; this.balloon.add(this.burner); this.glow = new THREE.PointLight('#ffc247', 0, 5.5, 1.8); G.add(this.glow); }
     // 선착장 등불과 반딧불이
     for (const [x, z] of [[-11.6, -35], [11.6, -35], [-11.6, -42], [11.6, -42], [-11.6, -49.5], [11.6, -49.5], [-4, -49.6], [4, -49.6]]) { const p = box(0.13, 1.9, 0.13, woods.dark); p.position.set(x, 2.95, z); const l = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), this.lamps); l.scale.y = 1.25; l.position.set(x, 4.05, z); this.region('dock').add(p, l); }
@@ -113,7 +114,7 @@ export class Island {
     if (e.type === 'floor.collapse') { const g = this.regions.get(e.info as Region); if (g) this.falling.push({ g, t: 0, seed: this.falling.length }); this.hatch = this.hatch.filter((h) => { if (h.r === e.info) { this.group.remove(h.m); return false; } return true; }); this.bake(); }
   }
   /** 이미 진행된 상태에서 시작할 때 맞춰 준다 */
-  sync() { for (const r of this.sim.world.gone) { const g = this.regions.get(r); if (g) g.visible = false; } this.hatch.forEach((h) => this.group.remove(h.m)); this.hatch = []; for (const r of this.sim.world.warned) this.onEvent({ id: 0, roundId: 0, tick: 0, type: 'floor.warn', info: r }); this.bake(); if (this.sim.tick > T.boardingOpen - 6 * 60) this.balloonY = 12; }
+  sync() { for (const r of this.sim.world.gone) { const g = this.regions.get(r); if (g) g.visible = false; } this.hatch.forEach((h) => this.group.remove(h.m)); this.hatch = []; for (const r of this.sim.world.warned) this.onEvent({ id: 0, roundId: 0, tick: 0, type: 'floor.warn', info: r }); this.bake(); if (this.sim.tick > this.sim.balloonAt - 6 * 60) this.balloonY = 12; }
 
   update(dt: number, focus: THREE.Vector3, bananaPos: THREE.Vector3 | null, bananaYaw: number, carried: boolean) {
     const s = this.sim; this.clock += dt; shared.uTime.value = this.clock; const t = this.clock;
@@ -125,7 +126,7 @@ export class Island {
     const shadowDir = dir.clone(); shadowDir.y = Math.max(shadowDir.y, 0.3); shadowDir.normalize(); this.sun.position.copy(focus).addScaledVector(shadowDir, 42); this.sun.target.position.copy(focus); this.sun.color.copy(A.sun).lerp(Z.sun, q); this.sun.intensity = mix(A.si, Z.si);
     this.hemi.color.copy(A.hs).lerp(Z.hs, q); this.hemi.groundColor.copy(A.hg).lerp(Z.hg, q); this.hemi.intensity = mix(A.hi, Z.hi); this.exposure = mix(A.ex, Z.ex); this.scene.environmentIntensity = mix(A.env, Z.env); (this.scene.fog as THREE.Fog).color.copy(A.fog).lerp(Z.fog, q);
     tod.uSun.value.copy(dir); tod.uZen.value.copy(A.zen).lerp(Z.zen, q); tod.uHor.value.copy(A.hor).lerp(Z.hor, q); tod.uSunC.value.copy(this.sun.color); tod.uNight.value = this.night; this.lamps.emissiveIntensity = this.dusk * 4.5; (this.flies.material as THREE.ShaderMaterial).uniforms.uK.value = this.dusk;
-    this.toys.update(dt, t);
+    this.toys.update(dt, t); this.arms.update(dt, t, this.puff);
     for (const f of this.falling) { f.t += dt; f.g.position.y = -f.t * f.t * 1.6; f.g.rotation.z = Math.sin(f.seed + 1) * f.t * 0.02; if (f.t > 4) f.g.visible = false; }
     this.falling = this.falling.filter((f) => f.t < 4.2);
     for (const h of this.hatch) (h.m.material as THREE.ShaderMaterial).uniforms.uK.value = 0.5 + 0.5 * Math.sin(t * 6);
@@ -144,10 +145,10 @@ export class Island {
     if (bananaPos && vis) { this.banana.position.copy(bananaPos); if (b.state === 'FREE') { this.banana.position.y += 0.16 + Math.sin(t * 2.6) * 0.05; this.banana.rotation.set(0, t * 1.1, 0); } else this.banana.rotation.set(t * 9, bananaYaw, 0); this.rings.position.set(bananaPos.x, bananaPos.y + 0.05, bananaPos.z); this.rings.children[1].scale.setScalar(1 + 0.12 * Math.sin(t * 4)); }
     this.retRing.visible = b.returning > 0; if (b.returning > 0) { this.retRing.geometry.dispose(); this.retRing.geometry = new THREE.RingGeometry(0.5, 0.95, 40, 1, 0, Math.max(0.01, 6.283 * (1 - b.returning / 60))).rotateX(-Math.PI / 2); this.retRing.position.set(b.rx, 2.13, b.rz); }
     // 열기구: 292초부터 내려온다
-    const down = THREE.MathUtils.smoothstep(s.tick, T.boardingOpen - 9 * 60, T.boardingOpen), target = THREE.MathUtils.lerp(17, 2, down) + (down < 1 ? Math.sin(t * 0.7) * 0.35 * (1 - down) : 0); this.balloonY += (target - this.balloonY) * Math.min(1, dt * 3); this.balloon.position.set(BALLOON.x + Math.sin(t * 0.4) * 1.2 * (1 - down), this.balloonY + this.rise, BALLOON.z); this.balloon.rotation.z = Math.sin(t * 0.8) * 0.02; const env = this.balloon.userData.env as THREE.Object3D; env.rotation.z = Math.sin(t * 0.9) * 0.025;
-    const fl = this.balloon.userData.flame as THREE.Mesh, power = b.state === 'BOARDING' ? 0.5 + b.boardTicks / 100 : this.rise > 0 ? 1.4 : s.tick > 290 * 60 ? 0.5 + 0.2 * Math.sin(t * 3) : Math.max(0, Math.sin(t * 0.9)) * 0.5; fl.scale.set(0.6 + power * 0.7, Math.max(0.01, power * (1 + 0.15 * Math.sin(t * 41))), 0.6 + power * 0.7); fl.position.y = 2.75 + 0.45 * fl.scale.y; if (this.burner) this.burner.intensity = power * (14 + 5 * Math.sin(t * 23)) * (0.4 + this.dusk); if (this.glow) { this.glow.intensity = s.contest && !s.ended ? 0.9 + 0.35 * Math.sin(t * 3) : 0; if (bananaPos) this.glow.position.set(bananaPos.x, bananaPos.y + 0.5, bananaPos.z); }
+    const down = THREE.MathUtils.smoothstep(s.tick, s.balloonAt - 9 * 60, s.balloonAt), target = THREE.MathUtils.lerp(17, 2, down) + (down < 1 ? Math.sin(t * 0.7) * 0.35 * (1 - down) : 0); this.balloonY += (target - this.balloonY) * Math.min(1, dt * 3); this.balloon.position.set(BALLOON.x + Math.sin(t * 0.4) * 1.2 * (1 - down), this.balloonY + this.rise, BALLOON.z); this.balloon.rotation.z = Math.sin(t * 0.8) * 0.02; const env = this.balloon.userData.env as THREE.Object3D; env.rotation.z = Math.sin(t * 0.9) * 0.025;
+    const fl = this.balloon.userData.flame as THREE.Mesh, power = b.state === 'BOARDING' ? 0.5 + b.boardTicks / 100 : this.rise > 0 ? 1.4 : s.tick > s.balloonAt - 600 ? 0.5 + 0.2 * Math.sin(t * 3) : Math.max(0, Math.sin(t * 0.9)) * 0.5; fl.scale.set(0.6 + power * 0.7, Math.max(0.01, power * (1 + 0.15 * Math.sin(t * 41))), 0.6 + power * 0.7); fl.position.y = 2.75 + 0.45 * fl.scale.y; if (this.burner) this.burner.intensity = power * (14 + 5 * Math.sin(t * 23)) * (0.4 + this.dusk); if (this.glow) { this.glow.intensity = s.contest && !s.ended ? 0.9 + 0.35 * Math.sin(t * 3) : 0; if (bananaPos) this.glow.position.set(bananaPos.x, bananaPos.y + 0.5, bananaPos.z); }
     this.tether.visible = this.rise === 0 && down < 0.98; if (this.tether.visible) span(this.tether, new THREE.Vector3(0, 2, -46.6), this.balloon.position.clone());
-    const ready = s.balloonReady && !s.ended; this.boardRing.visible = this.boardFill.visible = !s.ended; (this.boardRing.material as THREE.MeshBasicMaterial).opacity = ready ? 0.95 : 0.35; const bf = this.boardFill; bf.scale.setScalar(b.state === 'BOARDING' ? Math.max(0.02, b.boardTicks / 120) : 1); (bf.material as THREE.MeshBasicMaterial).opacity = b.state === 'BOARDING' ? 0.75 : ready ? 0.16 + 0.08 * Math.sin(t * 4) : 0.04;
+    const ready = s.balloonReady && !s.ended; this.boardRing.visible = this.boardFill.visible = !s.ended; (this.boardRing.material as THREE.MeshBasicMaterial).opacity = ready ? 0.95 : 0.35; const bf = this.boardFill; bf.scale.setScalar(b.state === 'BOARDING' ? Math.max(0.02, b.boardTicks / s.boardHold) : 1); (bf.material as THREE.MeshBasicMaterial).opacity = b.state === 'BOARDING' ? 0.75 : ready ? 0.16 + 0.08 * Math.sin(t * 4) : 0.04;
   }
   dispose(scene: THREE.Scene) { scene.remove(this.group); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); }); this.foam.dispose(); this.sun.shadow.map?.dispose(); }
 }

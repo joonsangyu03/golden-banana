@@ -33,6 +33,14 @@ npm run build    # dist/index.html 한 파일. 더블클릭으로도 열린다
 
 휴대폰: 왼쪽 화면을 끌어 이동, 오른쪽 빈 곳을 끌어 시점, 나머지는 버튼. 밀기·잡기·코코넛은 가까운 상대에게 자동 조준된다.
 
+## 경기 방식과 무기
+
+- **팀전**: 3대3(기본, `mode: 'trio'`)과 2대2(`mode: 'duo'`, 5·6번 자리는 비운다). 앞 번호 절반이 노을팀, 나머지가 파도팀. 정의는 `src/sim/config.ts`의 `MODES`.
+- **개인전**: 기존 6인 규칙. `mode: 'solo'`.
+- 무기 수치는 `src/sim/config.ts`의 `ARMS`, 상자 위치는 `src/sim/world.ts`의 `CRATES`, 모델과 효과는 `src/render/arms.ts`.
+- 열기구는 바나나가 나온 뒤 `T.balloonWait`(30초)에 열린다.
+- 규칙 검증은 `tests/p4.test.ts`, 봇 경기 균형은 `npm run sim`(세 방식 각 20판, 결과는 `/tmp/soak-*.json`).
+
 ## 온라인 방
 
 - 초대 링크(`?room=코드`)를 열면 이름을 묻지 않고 바로 입장한다. 이름은 방 안에서 바꾼다. 경기 중이면 봇 자리를 이어받는다.

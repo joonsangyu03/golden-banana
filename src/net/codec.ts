@@ -22,9 +22,9 @@ export class Reader implements Io {
 }
 
 const BS: BananaState[] = ['LOCKED', 'FREE', 'HELD', 'AIRBORNE', 'BOARDING', 'ENDED'], ZN: Zone[] = ['beach', 'cliff', 'plaza'], RG: Region[] = ['beach', 'bridge', 'cliff', 'core', 'outer', 'south', 'dock'];
-const UK = ['board', 'rescue', 'handle', 'pulley', 'pickup', 'coconut'] as const, MD: MoodType[] = ['', 'float', 'slip', 'gust'], NK = ['', 'rope', 'pulley'] as const;
+const UK = ['board', 'rescue', 'handle', 'pulley', 'pickup', 'coconut', 'weapon'] as const, MD: MoodType[] = ['', 'float', 'slip', 'gust'], NK = ['', 'rope', 'pulley'] as const;
 const PF = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'kx', 'kz', 'hx', 'hz', 'hnx', 'hnz', 'hy'] as const;
-const PI = ['airTicks', 'coyote', 'jumpBuf', 'roll', 'knock', 'knock0', 'immune', 'pushCd', 'windup', 'grabCd', 'grabbing', 'grabTicks', 'grabbedBy', 'escape', 'hang', 'dead', 'protect', 'useTicks', 'pickBuf', 'coconut', 'pingCd', 'throwAnim', 'item', 'boost', 'bubble', 'emote', 'emoteT'] as const;
+const PI = ['airTicks', 'coyote', 'jumpBuf', 'roll', 'knock', 'knock0', 'immune', 'pushCd', 'windup', 'grabCd', 'grabbing', 'grabTicks', 'grabbedBy', 'escape', 'hang', 'dead', 'protect', 'useTicks', 'pickBuf', 'coconut', 'pingCd', 'throwAnim', 'weapon', 'ammo', 'wcd', 'swing', 'daze', 'dazeT', 'item', 'boost', 'bubble', 'emote', 'emoteT'] as const;
 const list = <T extends object>(o: Io, a: T[], mk: () => T, each: (t: T) => void) => { const n = o.i(a.length); if (o.reading) { a.length = Math.min(n, a.length); while (a.length < n) a.push(mk()); } a.forEach(each); };
 const pick = <T>(o: Io, a: readonly T[], v: T) => a[o.i(a.indexOf(v))];
 
@@ -45,7 +45,7 @@ export function syncSim(o: Io, s: Simulation) {
     const u = o.i(p.use ? UK.indexOf(p.use.kind) : -1), a = o.i(p.use?.a ?? 0), b = o.i(p.use?.b ?? 0); if (o.reading) p.use = u < 0 ? null : { kind: UK[u], a, b };
   }
   const b = s.banana; b.state = pick(o, BS, b.state); const ow = o.i(b.owner ?? -1), lo = o.i(b.lastOwner ?? -1); b.owner = ow < 0 ? null : ow; b.lastOwner = lo < 0 ? null : lo;
-  for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'rx', 'rz'] as const) b[k] = o.f(b[k]); for (const k of ['boardTicks', 'air', 'returning', 'lock'] as const) b[k] = o.i(b[k]);
+  for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'rx', 'rz'] as const) b[k] = o.f(b[k]); for (const k of ['boardTicks', 'air', 'returning', 'lock'] as const) b[k] = o.i(b[k]); b.pass = o.b(b.pass);
   for (const r of s.ropes) { r.ticks = o.i(r.ticks); r.locked = o.b(r.locked); r.holders[0] = o.i(r.holders[0]); r.holders[1] = o.i(r.holders[1]); }
   s.pulley.ticks = o.i(s.pulley.ticks); s.pulley.done = o.b(s.pulley.done); s.pulley.holders[0] = o.i(s.pulley.holders[0]); s.pulley.holders[1] = o.i(s.pulley.holders[1]);
   for (const d of s.doors) { d.ticks = o.i(d.ticks); d.open = o.b(d.open); d.on[0] = o.b(d.on[0]); d.on[1] = o.b(d.on[1]); }
@@ -55,6 +55,8 @@ export function syncSim(o: Io, s: Simulation) {
   for (const q of s.snacks) { q.kind = o.i(q.kind); q.cd = o.i(q.cd); }
   list(o, s.peels, () => ({ x: 0, y: 0, z: 0, owner: 0, age: 0 }), (q) => { q.x = o.f(q.x); q.y = o.f(q.y); q.z = o.f(q.z); q.owner = o.i(q.owner); q.age = o.i(q.age); });
   list(o, s.nuts, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, owner: 0, life: 0 }), (q) => { for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz'] as const) q[k] = o.f(q[k]); q.owner = o.i(q.owner); q.life = o.i(q.life); });
+  for (const q of s.crates) { q.kind = o.i(q.kind); q.cd = o.i(q.cd); }
+  list(o, s.shots, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, owner: 0, kind: 1, life: 0 }), (q) => { for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz'] as const) q[k] = o.f(q[k]); q.owner = o.i(q.owner); q.kind = o.i(q.kind); q.life = o.i(q.life); });
   s.mood.type = pick(o, MD, s.mood.type); s.mood.left = o.i(s.mood.left); s.mood.dir = o.i(s.mood.dir); s.mood.next = o.i(s.mood.next);
   list(o, s.collapseAt, () => ({ tick: 0, region: 'outer' as Region, warned: false, done: false }), (c) => { c.tick = o.i(c.tick); c.region = pick(o, RG, c.region); c.warned = o.b(c.warned); c.done = o.b(c.done); });
   for (const c of s.prev) syncCmd(o, c);

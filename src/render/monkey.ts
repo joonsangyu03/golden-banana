@@ -128,9 +128,9 @@ const disc = (r: number, ang: number) => { // 눈동자: 구면 조각에 평면
 export type Mood = 'calm' | 'smug' | 'shock' | 'strain' | 'joy' | 'sad';
 export interface PoseInput {
   speed: number; grounded: boolean; vy: number; airTime: number; roll: number; hang: number; grabbed: boolean; grabbing: boolean; carry: boolean; boarding: number; windup: boolean; throwing: number;
-  work: '' | 'rope' | 'pulley' | 'rescue'; coconut: boolean; dead: boolean; result: '' | 'win' | 'lose' | 'wave'; lookSide: number;
+  work: '' | 'rope' | 'pulley' | 'rescue'; coconut: boolean; weapon: number; fire: number; dead: boolean; result: '' | 'win' | 'lose' | 'wave'; lookSide: number;
 }
-export const IDLE_POSE: PoseInput = { speed: 0, grounded: true, vy: 0, airTime: 0, roll: 0, hang: 0, grabbed: false, grabbing: false, carry: false, boarding: 0, windup: false, throwing: 0, work: '', coconut: false, dead: false, result: '', lookSide: 0 };
+export const IDLE_POSE: PoseInput = { speed: 0, grounded: true, vy: 0, airTime: 0, roll: 0, hang: 0, grabbed: false, grabbing: false, carry: false, boarding: 0, windup: false, throwing: 0, work: '', coconut: false, weapon: 0, fire: 0, dead: false, result: '', lookSide: 0 };
 
 export class Monkey {
   root = new THREE.Group(); private tilt = new THREE.Group(); bones: THREE.Bone[] = []; private shells: THREE.InstancedBufferGeometry; private maxLayers: number;
@@ -168,6 +168,8 @@ export class Monkey {
     for (const k in this.mouths) H.add(this.mouths[k]);
     this.carry.position.copy(V(0, s.chest[0] - 0.02, s.chest[1] + 0.13)).sub(t.joints[B.spine]); this.bones[B.spine].add(this.carry);
   }
+  /** 팀 색 목도리. 몸통에 붙어 함께 움직인다 */
+  scarf(color: string) { const s = this.tpl.s, m = new THREE.MeshStandardMaterial({ color, roughness: 0.75 }), r = s.neck[1] + 0.062, t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.034, 10, 26).rotateX(Math.PI / 2), m), g = new THREE.Group(); t.scale.y = 1.35; g.add(t); for (const [x, a, l] of [[-0.02, 0.3, 0.17], [0.045, -0.25, 0.13]]) { const e = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, l, 4, 8), m); e.scale.z = 0.5; e.position.set(x, -0.1, r + 0.015); e.rotation.set(-0.25, 0, a * 0.6); g.add(e); } g.traverse((o) => { o.castShadow = true; }); g.position.copy(V(0, s.neck[0] - 0.005, 0.005)).sub(this.tpl.joints[B.spine]); this.bones[B.spine].add(g); }
   setLayers(n: number) { this.shells.instanceCount = Math.max(1, Math.min(this.maxLayers, n)); this.hairMesh.visible = n > 5; }
   get height() { return this.tpl.s.hair.p[1] + this.tpl.s.hair.r + 0.18; }
   steal() { this.smugT = 1.6; }
@@ -187,6 +189,9 @@ export class Monkey {
     }
     if (!p.grounded && !p.hang && !p.roll) { const up = p.vy > 0; both(B.armL, up ? -2.5 : -1.1, up ? 0.25 : 1.05); q[B.legL] = [up ? 0.3 : -0.7, 0, 0]; q[B.legR] = [up ? 0.7 : -0.4, 0, 0]; q[B.shinL] = [up ? 0.5 : 0.8, 0, 0]; q[B.shinR] = [up ? 0.9 : 0.5, 0, 0]; }
     if (p.carry) { both(B.armL, -1.02, 0.34); q[B.foreL] = [-1.0, 0, -0.5]; q[B.foreR] = [-1.0, 0, 0.5]; if (moving) { q[B.spine][0] = -0.1; q[B.pelvis][2] = 0.13 * s; } }
+    else if (p.weapon === 3) { const f = p.fire; q[B.armR] = f > 0 ? [-1.5, 1.3 - 2.4 * (1 - f), 0] : [-0.85, 0, -0.15]; q[B.foreR] = [f > 0 ? -0.25 : -0.75, 0, 0]; if (f > 0) { q[B.spine] = [0.12, 0.7 - 1.5 * (1 - f), 0]; k = 44; } }
+    else if (p.weapon === 4) { q[B.armR] = [-1.2, 0, 0]; q[B.foreR] = [-1.1, 0, 0.2]; }
+    else if (p.weapon) { const r = p.fire * p.fire * 0.4; q[B.armR] = [-1.25 - r, 0, 0.12]; q[B.foreR] = [-0.35, 0, 0]; q[B.armL] = p.weapon === 1 ? q[B.armL] : [-1.2 - r, 0, -0.35]; if (p.weapon !== 1) q[B.foreL] = [-0.55, 0, -0.3]; if (r > 0.02) q[B.spine] = [-r * 0.6, 0, 0]; }
     else if (p.coconut) { q[B.armR] = [-1.2, 0, 0]; q[B.foreR] = [-1.2, 0, 0]; }
     if (p.work === 'rope') { const y = Math.sin(T * 9) * 0.12; both(B.armL, -1.35 + y, -0.2); both(B.foreL, -0.35 - y, -0.1); q[B.spine] = [-0.35 + y * 0.6, 0, 0]; q[B.pelvis] = [-0.15, 0, 0]; q[B.legL] = [-0.55, 0, 0]; q[B.legR] = [0.25, 0, 0]; q[B.shinL] = [0.4, 0, 0]; q[B.shinR] = [0.3, 0, 0]; }
     if (p.work === 'pulley') { const a = T * 5; both(B.armL, -1.4 + Math.sin(a) * 0.45, -0.1); both(B.foreL, -0.5 + Math.cos(a) * 0.35, 0); q[B.spine] = [0.18 + Math.sin(a) * 0.16, 0, Math.cos(a) * 0.08]; q[B.legL] = [-0.3, 0, 0]; q[B.legR] = [0.3, 0, 0]; }

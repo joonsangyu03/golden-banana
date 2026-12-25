@@ -1,9 +1,10 @@
-import { BANANA, BOARD, COOP, DT, EMOTE, HIT, ITEM, LIFE, MOOD, MOVE, PAD, PING, SNACK, T } from './config';
+import { ARMS, BANANA, BOARD, COOP, DT, EMOTE, FIGHT, HIT, ITEM, LIFE, MOOD, MOVE, PAD, MODES, PING, SNACK, T, TEAM, WEAPON, teamOf, type GameMode } from './config';
 import { Rng } from './rng';
-import { IDLE, type Banana, type CharId, type Cmd, type Coconut, type EventType, type MoodType, type Nut, type Peel, type Player, type Snack, type Tally, type SimEvent, type Stats, type UseTarget } from './types';
-import { BALLOON, COCONUTS, DOORS, PADS, PEDESTAL_CENTER, PEDESTALS, PULLEYS, RESPAWNS, ROPES, SNACKS, SPAWNS, TARGETS, World, rampY, type Region, type V2 } from './world';
+import { IDLE, type Banana, type CharId, type Cmd, type Coconut, type Crate, type Shot, type EventType, type MoodType, type Nut, type Peel, type Player, type Snack, type Tally, type SimEvent, type Stats, type UseTarget } from './types';
+import { BALLOON, COCONUTS, CRATES, DOORS, PADS, PEDESTAL_CENTER, PEDESTALS, PULLEYS, RESPAWNS, ROPES, SNACKS, SPAWNS, TARGETS, World, rampY, type Region, type V2 } from './world';
 
-export interface SimOptions { seed: number; roundId?: number; scenario?: 'normal' | 'p0'; record?: boolean }
+const OUT = 30000; // 2대2에서 비어 있는 5·6번 자리
+export interface SimOptions { seed: number; roundId?: number; scenario?: 'normal' | 'p0'; mode?: GameMode; record?: boolean }
 export const CHARS: CharId[] = ['PINK', 'MINT', 'AQUA', 'PINK', 'MINT', 'AQUA'];
 const JUMP_V = Math.sqrt(2 * MOVE.gravity * MOVE.jumpHeight);
 const dist = (a: V2, b: V2) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -14,7 +15,7 @@ export class Simulation {
   rng: Rng; world = new World();
   tick = 0; countdown: number = T.countdown; ended = false; winner: number | null = null; endReason: 'win' | 'timeout' | null = null;
   players: Player[] = [];
-  banana: Banana = { state: 'LOCKED', owner: null, x: PEDESTAL_CENTER.x, y: 2.5, z: PEDESTAL_CENTER.z, vx: 0, vy: 0, vz: 0, boardTicks: 0, air: 0, returning: 0, rx: 0, rz: 0, lastOwner: null, lock: 0 };
+  banana: Banana = { state: 'LOCKED', owner: null, x: PEDESTAL_CENTER.x, y: 2.5, z: PEDESTAL_CENTER.z, vx: 0, vy: 0, vz: 0, boardTicks: 0, air: 0, returning: 0, rx: 0, rz: 0, lastOwner: null, lock: 0, pass: false };
   ropes = ROPES.map(() => ({ ticks: 0, locked: false, holders: [-1, -1] }));
   bridgeOpen = false; bridgeOpenTick = -1;
   cliffTick = -1;
@@ -24,6 +25,7 @@ export class Simulation {
   targets = TARGETS.map(() => ({ hit: 0 }));
   npc = { active: false, kind: '' as '' | 'rope' | 'pulley', index: 0, travel: 0, working: false };
   snacks: Snack[] = SNACKS.map((_, i) => ({ spot: i, kind: 0, cd: 60 + i * 40 })); peels: Peel[] = []; nuts: Nut[] = [];
+  crates: Crate[] = CRATES.map((_, i) => ({ spot: i, kind: 0, cd: 30 + i * 25 })); shots: Shot[] = [];
   mood = { type: '' as MoodType, left: 0, dir: 1, next: 0 };
   tally: Tally[] = Array.from({ length: 6 }, () => ({ hits: 0, falls: 0, saves: 0, picks: 0, hold: 0, slips: 0, snacks: 0, hurt: 0 }));
   spawnTick = -1; balloonReady = false;
@@ -43,12 +45,25 @@ export class Simulation {
       { tick: T.collapseSouth, region: 'south', warned: false, done: false },
     ];
     for (let i = 0; i < 6; i++) this.players.push(this.makePlayer(i));
+    if (this.teams) for (const p of this.players) if (this.out(p)) p.dead = OUT; else { const s = SPAWNS[(this.mode === 'duo' ? 4 : 5) - p.slot]; p.x = s.x; p.z = s.z; }
     if (opt.scenario === 'p0') this.setupP0();
   }
 
+  get mode(): GameMode { return this.opt.mode ?? 'solo'; }
+  /** 팀전인가 */
+  get teams() { return this.mode !== 'solo'; }
+  team(slot: number) { return teamOf(slot, this.mode); }
+  get boardHold() { return this.teams ? TEAM.boardHold[this.mode] : BOARD.hold; }
+  /** 경기에 없는 자리 */
+  out(p: Player) { return p.slot >= MODES[this.mode].size; }
+  /** 같은 편인가. 개인전에서는 언제나 아니다 */
+  ally(a: number, b: number) { return this.teams && a !== b && this.team(a) === this.team(b); }
+  mates(p: Player): Player[] { return this.players.filter((o) => this.ally(o.slot, p.slot) && !this.out(o)); }
   get time() { return this.tick * DT; }
   /** 바나나가 나올 틱. 광장이 열리기 전에는 알 수 없다 */
   get bananaAt() { return this.pulley.done && this.bridgeOpen ? Math.max(this.cliffTick, Math.min(this.cliffTick + T.bananaWait, T.bananaLatest)) : Infinity; }
+  /** 열기구가 열리는 틱. 바나나가 나오고 30초 뒤 */
+  get balloonAt() { return this.opt.scenario === 'p0' ? T.boardingP0 : this.spawnTick < 0 ? Infinity : this.spawnTick + T.balloonWait; }
   get contest() { return this.banana.state !== 'LOCKED'; }
 
   private makePlayer(slot: number): Player {
@@ -56,7 +71,7 @@ export class Simulation {
     return {
       slot, char: CHARS[slot], x: s.x, y: 0, z: s.z, vx: 0, vy: 0, vz: 0, yaw: Math.PI, grounded: true, airTicks: 0, coyote: 0, jumpBuf: 0,
       roll: 0, kx: 0, kz: 0, knock: 0, knock0: 1, immune: 0, pushCd: 0, windup: 0, grabCd: 0, grabbing: -1, grabTicks: 0, grabbedBy: -1, escape: 0,
-      hang: 0, hangUsed: false, hx: 0, hz: 0, hnx: 0, hnz: 0, hy: 0, dead: 0, protect: 0, use: null, useTicks: 0, pickBuf: 0, zone: 'beach', coconut: -1, pingCd: 0, throwAnim: 0, item: 0, boost: 0, bubble: 0, emote: 0, emoteT: 0,
+      hang: 0, hangUsed: false, hx: 0, hz: 0, hnx: 0, hnz: 0, hy: 0, dead: 0, protect: 0, use: null, useTicks: 0, pickBuf: 0, zone: 'beach', coconut: -1, pingCd: 0, throwAnim: 0, weapon: 0, ammo: 0, wcd: 0, swing: 0, daze: 0, dazeT: 0, item: 0, boost: 0, bubble: 0, emote: 0, emoteT: 0,
     };
   }
 
@@ -106,6 +121,7 @@ export class Simulation {
     for (const p of this.players) this.useTick(p, cmds[p.slot]);
     this.boardCancel(cmds);
     this.devices();
+    this.arms();
     this.fun();
     // 4) 투척과 착지
     this.bananaPhysics();
@@ -143,7 +159,7 @@ export class Simulation {
       if (!c.warned && this.tick >= c.tick - T.floorWarn) { c.warned = true; w.warn(c.region); this.emit('floor.warn', { info: c.region, n: c.tick }); }
       if (!c.done && this.tick >= c.tick) { c.done = true; w.collapse(c.region); this.emit('floor.collapse', { info: c.region }); }
     }
-    if (!this.balloonReady && this.tick >= T.boardingOpen) {
+    if (!this.balloonReady && this.tick >= this.balloonAt) {
       this.balloonReady = true; w.setActive('basket', true); this.emit('balloon.ready', { ...BALLOON, y: 2 });
     }
     this.moodTick();
@@ -173,7 +189,9 @@ export class Simulation {
   holding(p: Player) { return this.banana.owner === p.slot; }
 
   private act(p: Player, c: Cmd, pc: Cmd, picks: number[]) {
-    for (const k of ['pushCd', 'grabCd', 'immune', 'protect', 'pingCd', 'throwAnim', 'jumpBuf', 'pickBuf', 'boost', 'bubble', 'emoteT'] as const) if (p[k] > 0) p[k]--;
+    for (const k of ['pushCd', 'grabCd', 'immune', 'protect', 'pingCd', 'throwAnim', 'jumpBuf', 'pickBuf', 'boost', 'bubble', 'emoteT', 'wcd'] as const) if (p[k] > 0) p[k]--;
+    if (p.dazeT > 0 && --p.dazeT === 0) p.daze = 0;
+    if (this.out(p)) return;
     if (p.dead > 0) { if (--p.dead === 0) this.respawn(p); else return; }
     const jumpEdge = c.jump && !pc.jump, useEdge = c.use && !pc.use, atkEdge = c.attack && !pc.attack, grabEdge = c.grab && !pc.grab;
     if (jumpEdge) p.jumpBuf = MOVE.jumpBuffer;
@@ -200,7 +218,9 @@ export class Simulation {
       }
       if (c.use && p.pickBuf > 0 && !p.use && this.canPick(p)) p.use = { kind: 'pickup', a: 0, b: 0 };
       if (p.use?.kind === 'pickup') { picks.push(p.slot); }
-      if (atkEdge) this.attack(p, c.aim);
+      const armed = p.weapon > 0 && p.grabbing < 0 && p.coconut < 0 && !this.holding(p);
+      if (armed && (atkEdge || (c.attack && ARMS[p.weapon].auto))) this.fire(p, c.aim);
+      else if (atkEdge && !armed) this.attack(p, c.aim);
       else if (grabEdge) this.tryGrab(p, c.aim);
       if (c.item && !pc.item && p.item && !this.holding(p) && p.windup === 0) this.useSnack(p, c.aim);
     }
@@ -209,13 +229,14 @@ export class Simulation {
     let sp = this.holding(p) ? MOVE.carrySpeed : MOVE.speed;
     if (p.grabbing >= 0) sp *= 0.5;
     if (p.boost > 0) sp *= this.holding(p) ? 1 : SNACK.boostSpeed;
+    if (p.daze > 0) sp *= 1 - FIGHT.dazeSlow * p.daze;
     let mx = c.mx, mz = c.mz; const ml = Math.hypot(mx, mz);
     if (ml > 1) { mx /= ml; mz /= ml; }
     if (!free) { mx = 0; mz = 0; }
     const acc = (p.grounded ? MOVE.accel * (this.mood.type === 'slip' ? MOOD.slipAccel : 1) : MOVE.airAccel) * DT;
     const dvx = mx * sp - p.vx, dvz = mz * sp - p.vz, dl = Math.hypot(dvx, dvz);
     if (dl <= acc) { p.vx = mx * sp; p.vz = mz * sp; } else { p.vx += (dvx / dl) * acc; p.vz += (dvz / dl) * acc; }
-    if (free && ml > 0.1 && p.windup === 0 && p.throwAnim === 0 && p.grabbing < 0) p.yaw = turn(p.yaw, Math.atan2(mx, mz), 14 * DT);
+    if (free && ml > 0.1 && p.windup === 0 && p.swing === 0 && !(p.weapon && p.wcd > 0) && p.throwAnim === 0 && p.grabbing < 0) p.yaw = turn(p.yaw, Math.atan2(mx, mz), 14 * DT);
 
     if (free && p.jumpBuf > 0 && (p.grounded || p.coyote > 0) && p.grabbing < 0) {
       p.vy = JUMP_V; p.grounded = false; p.coyote = 0; p.jumpBuf = 0; this.emit('foot.jump', { slot: p.slot, ...this.at(p) });
@@ -283,6 +304,7 @@ export class Simulation {
       this.stats.falls++; this.tally[p.slot].falls++; this.emit('fall', { slot: p.slot, ...this.at(p) });
       if (this.holding(p)) this.dropBanana(p, 0, 0, 'fall');
       this.releaseGrab(p, 'fall'); this.releaseFrom(p, 'fall'); this.loseCoconut(p);
+      p.weapon = p.ammo = p.swing = p.daze = p.dazeT = 0;
       p.dead = LIFE.respawn; p.use = null; p.windup = 0; p.knock = 0; p.roll = 0; p.vx = p.vy = p.vz = 0;
     }
   }
@@ -338,6 +360,7 @@ export class Simulation {
     else if (!this.pulley.done) PULLEYS.forEach((h, k) => near(h.x, h.z, COOP.handleRange + 0.5, { kind: 'pulley', a: k, b: 0 }));
     if (best) return best;
     if (this.canPick(p)) near(this.banana.x, this.banana.z, BANANA.pickRange, { kind: 'pickup', a: 0, b: 0 });
+    if (!best && p.weapon) this.crates.forEach((q, i) => { if (q.kind && q.kind !== p.weapon) near(CRATES[i].x, CRATES[i].z, FIGHT.pick + 0.3, { kind: 'weapon', a: i, b: 0 }); });
     if (!this.contest && p.coconut < 0) this.coconuts.forEach((c, i) => { if (!c.gone && c.owner < 0 && !c.air) near(c.x, c.z, BANANA.pickRange, { kind: 'coconut', a: i, b: 0 }); });
     return best;
   }
@@ -345,7 +368,7 @@ export class Simulation {
   private targetPlayer(p: Player, range: number): Player | null {
     let best: Player | null = null, bd = range;
     for (const o of this.players) {
-      if (o === p || !this.vulnerable(o) || Math.abs(o.y - p.y) > 1.1) continue;
+      if (o === p || this.ally(o.slot, p.slot) || !this.vulnerable(o) || Math.abs(o.y - p.y) > 1.1) continue;
       const d = dist(o, p);
       if (d <= bd && this.inFront(p, o.x, o.z) && this.world.sight(p.x, p.z, o.x, o.z, p.y)) { bd = d; best = o; }
     }
@@ -384,7 +407,7 @@ export class Simulation {
     this.stats.hits++; this.tally[o.slot].hurt++; if (by !== o.slot) this.tally[by].hits++;
     if (this.holding(o)) this.dropBanana(o, dx, dz, 'hit');
     this.releaseGrab(o, 'hit'); this.releaseFrom(o, 'hit'); this.loseCoconut(o);
-    o.roll = HIT.roll; o.immune = HIT.roll + HIT.immune; o.windup = 0; o.use = null; o.jumpBuf = 0;
+    o.roll = HIT.roll; o.immune = HIT.roll + HIT.immune; o.windup = 0; o.swing = 0; o.daze = o.dazeT = 0; o.use = null; o.jumpBuf = 0;
     o.kx = dx * d; o.kz = dz * d; o.knock = o.knock0 = HIT.roll; o.vx = o.vz = 0; o.yaw = Math.atan2(-dx, -dz);
     this.emit('body.hit', { slot: o.slot, other: by, ...this.at(o) });
   }
@@ -437,6 +460,8 @@ export class Simulation {
       if (done || dist(h, p) > COOP.handleRange + (u.kind === 'pulley' ? 0.7 : 0.2)) { p.use = null; return; }
       this.loseCoconut(p);
       if (Math.hypot(c.mx, c.mz) < 0.1) p.yaw = turn(p.yaw, Math.atan2(h.x - p.x, h.z - p.z), 12 * DT);
+    } else if (u.kind === 'weapon') {
+      const q = this.crates[u.a]; if (q.kind) this.arm(p, u.a); p.use = null;
     } else if (u.kind === 'coconut') {
       const k = this.coconuts[u.a]; if (!k.gone && k.owner < 0) { k.owner = p.slot; p.coconut = u.a; this.emit('coconut.pick', { slot: p.slot, ...this.at(p) }); }
       p.use = null;
@@ -487,13 +512,13 @@ export class Simulation {
   private launch(p: Player, dx: number, dz: number, d: number, vy: number) {
     const b = this.banana, h = 0.8, g = BANANA.gravity, t = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
     if (b.state === 'BOARDING') { this.stats.boardCancels++; this.emit('board.cancel', { slot: p.slot, info: 'drop' }); }
-    b.state = 'AIRBORNE'; b.lastOwner = p.slot; b.owner = null; b.boardTicks = 0; b.air = 0; b.returning = 0; b.lock = 0;
+    b.state = 'AIRBORNE'; b.lastOwner = p.slot; b.owner = null; b.boardTicks = 0; b.air = 0; b.returning = 0; b.lock = 0; b.pass = false;
     b.x = p.x; b.y = p.y + h; b.z = p.z; b.vy = vy; b.vx = (dx * d) / t; b.vz = (dz * d) / t;
     p.use = null;
   }
   private dropBanana(p: Player, dx: number, dz: number, why: string) { this.launch(p, dx, dz, BANANA.dropDistance, 4); this.emit('banana.drop', { slot: p.slot, ...this.at(p), info: why }); }
   private throwBanana(p: Player) {
-    this.launch(p, Math.sin(p.yaw), Math.cos(p.yaw), BANANA.throwDistance, 6); p.throwAnim = 18; p.pushCd = Math.max(p.pushCd, 20);
+    this.launch(p, Math.sin(p.yaw), Math.cos(p.yaw), BANANA.throwDistance, 6); this.banana.pass = this.teams; p.throwAnim = 18; p.wcd = Math.max(p.wcd, 24); p.pushCd = Math.max(p.pushCd, 20);
     this.emit('banana.throw', { slot: p.slot, ...this.at(p) });
   }
 
@@ -522,6 +547,11 @@ export class Simulation {
     if (b.state === 'FREE') { if (!this.world.ground(b.x, b.z, b.y + 0.05)) { b.state = 'AIRBORNE'; b.air = 0; b.vx = b.vy = b.vz = 0; } return; }
     if (b.state !== 'AIRBORNE') return;
     const land = this.ballistic(b); b.air++;
+    // 팀전: 던진 바나나를 우리 편이 바로 받는다
+    if (b.pass && b.air > 5 && b.lastOwner !== null) {
+      const m = this.mates(this.players[b.lastOwner]).find((q) => this.free(q) && Math.hypot(q.x - b.x, q.z - b.z) < TEAM.catchRange && b.y > q.y - 0.2 && b.y < q.y + 2);
+      if (m) { this.take(m); this.emit('pass', { slot: m.slot, other: b.lastOwner, ...this.at(m) }); return; }
+    }
     if (land !== null) { b.state = 'FREE'; b.lock = b.lastOwner !== null ? BANANA.selfLock : 0; this.emit('banana.land', this.at(b)); }
     else if (b.y < -1 || b.air >= BANANA.airStall) this.returnBanana();
   }
@@ -540,7 +570,10 @@ export class Simulation {
     const b = this.banana, d = (p: Player) => Math.round(Math.hypot(b.x - p.x, b.z - p.z) * 1e4), turnOrder = (p: Player) => (p.slot - this.priority + 6) % 6;
     ok.sort((p, q) => d(p) - d(q) || turnOrder(p) - turnOrder(q));
     if (ok.length > 1 && d(ok[0]) === d(ok[1])) this.priority = (ok[0].slot + 1) % 6;
-    const p = ok[0]; b.state = 'HELD'; b.owner = p.slot; b.boardTicks = 0; this.stats.ownerChanges++; this.tally[p.slot].picks++; p.bubble = 0;
+    this.take(ok[0]);
+  }
+  private take(p: Player) {
+    const b = this.banana; b.pass = false; b.state = 'HELD'; b.owner = p.slot; b.boardTicks = 0; this.stats.ownerChanges++; this.tally[p.slot].picks++; p.bubble = 0;
     this.emit('banana.pick', { slot: p.slot, ...this.at(p) });
   }
 
@@ -556,7 +589,9 @@ export class Simulation {
     const b = this.banana; if (b.owner === null) return;
     const p = this.players[b.owner];
     if (b.state === 'HELD' && p.use?.kind === 'board' && this.canBoard(p)) { b.state = 'BOARDING'; b.boardTicks = 0; this.emit('board.start', { slot: p.slot, ...this.at(p) }); }
-    if (b.state === 'BOARDING' && ++b.boardTicks >= BOARD.hold) this.end(p.slot);
+    if (b.state !== 'BOARDING') return;
+    b.boardTicks += this.mates(p).some((m) => this.free(m) && Math.hypot(m.x - BOARD.x, m.z - BOARD.z) <= BOARD.radius) ? 2 : 1;
+    if (b.boardTicks >= this.boardHold) this.end(p.slot);
   }
 
   // ───────────────────────────────────────────── 재미 요소
@@ -564,6 +599,81 @@ export class Simulation {
     const m = this.mood; if (m.left > 0 && --m.left === 0) { this.emit('mood.end', { info: m.type }); m.type = ''; }
     if (this.spawnTick < 0 || m.next >= MOOD.at.length || this.tick < this.spawnTick + MOOD.at[m.next]) return;
     m.next++; m.type = (['float', 'slip', 'gust'] as const)[this.rng.int(3)]; m.left = MOOD.life; m.dir = this.rng.next() < 0.5 ? -1 : 1; this.emit('mood.start', { info: m.type, n: m.dir });
+  }
+  // ───────────────────────────────────────────── 무기
+  private arm(p: Player, i: number) {
+    const q = this.crates[i]; p.weapon = q.kind; p.ammo = ARMS[q.kind].ammo; p.wcd = 12; q.kind = 0; q.cd = FIGHT.respawn;
+    this.emit('weapon.pick', { slot: p.slot, n: p.weapon, x: CRATES[i].x, y: 2, z: CRATES[i].z });
+  }
+  private fire(p: Player, aim: number) {
+    if (p.wcd > 0 || p.windup > 0 || p.swing > 0) return;
+    const k = p.weapon, w = ARMS[k], sx = Math.sin(aim), sz = Math.cos(aim); p.yaw = aim; p.wcd = w.cd; p.protect = 0;
+    if (k === WEAPON.sword) p.swing = FIGHT.windup;
+    else {
+      const o = k === WEAPON.bomb ? 0.35 : 0.55, q = { x: p.x + sx * o, y: p.y + FIGHT.height, z: p.z + sz * o };
+      if (this.shots.length >= 40) this.shots.shift();
+      this.shots.push({ ...q, vx: sx * w.speed, vy: w.up, vz: sz * w.speed, owner: p.slot, kind: k, life: w.life }); if (k === WEAPON.bomb) p.throwAnim = 18;
+    }
+    this.emit('weapon.fire', { slot: p.slot, n: k, x: p.x + sx * 0.6, y: p.y + FIGHT.height, z: p.z + sz * 0.6 });
+    if (--p.ammo <= 0 && k !== WEAPON.sword) this.disarm(p);
+  }
+  private disarm(p: Player) { const k = p.weapon; p.weapon = p.ammo = 0; this.emit('weapon.empty', { slot: p.slot, n: k, ...this.at(p) }); }
+  /** 바나나가 나오기 전에는 연습만 된다. 맞아도 넘어지지 않는다 */
+  private hurt(o: Player, dx: number, dz: number, d: number, by: number, kind: number) {
+    this.emit('weapon.hit', { slot: o.slot, other: by, n: kind, ...this.at(o) }); if (this.contest) this.strike(o, dx, dz, d, by);
+  }
+  private foe(o: Player, by: number) { return o.slot !== by && !this.ally(o.slot, by) && this.vulnerable(o); }
+  private blast(q: Shot) {
+    const w = ARMS[q.kind]; this.emit('boom', { slot: q.owner, n: q.kind, x: q.x, y: q.y, z: q.z });
+    for (const o of this.players) {
+      const dx = o.x - q.x, dz = o.z - q.z, d = Math.hypot(dx, dz); if (d > w.radius || Math.abs(o.y + 0.6 - q.y) > w.radius) continue;
+      const nx = d > 0.05 ? dx / d : q.vx / (w.speed || 1), nz = d > 0.05 ? dz / d : q.vz / (w.speed || 1);
+      if (d > 0.4 && !this.world.sight(q.x, q.z, o.x, o.z, o.y)) continue; // 벽 뒤는 안전하다
+      if (o.slot === q.owner) { // 자기 폭발은 다치지 않고 높이 뛴다
+        if (this.free(o) && !this.holding(o)) { o.vy = FIGHT.blastJump; o.grounded = false; o.coyote = 0; o.airTicks = 0; o.kx = nx * 1.6; o.kz = nz * 1.6; o.knock = o.knock0 = HIT.roll; }
+      } else if (this.foe(o, q.owner)) this.hurt(o, nx, nz, w.knock * (1 - 0.35 * (d / w.radius)), q.owner, q.kind);
+    }
+  }
+  private arms() {
+    // 상자: 광장이 열리면 나온다
+    if (this.pulley.done) for (const q of this.crates) {
+      const at = CRATES[q.spot], ok = this.world.validGround(at);
+      if (q.cd > 0) { if (--q.cd === 0) { if (ok) q.kind = 1 + this.rng.int(5); else q.cd = 60; } continue; }
+      if (!ok) { q.cd = 60; q.kind = 0; continue; }
+      const i = q.spot, p = this.players.find((o) => (o.weapon === 0 || o.weapon === q.kind && o.ammo < ARMS[q.kind].ammo) && this.free(o) && dist(o, at) < FIGHT.pick && Math.abs(o.y - 2) < 1.3 && !this.holding(o));
+      if (p) this.arm(p, i);
+    }
+    // 칼: 앞쪽 140도를 한 번에
+    for (const p of this.players) if (p.swing > 0 && --p.swing === 0) {
+      const w = ARMS[WEAPON.sword], dx = Math.sin(p.yaw), dz = Math.cos(p.yaw);
+      if (this.free(p)) for (const o of this.players) {
+        const x = o.x - p.x, z = o.z - p.z, d = Math.hypot(x, z);
+        if (d > w.radius || Math.abs(o.y - p.y) > 1.2 || !this.foe(o, p.slot) || (d > 0.5 && (x * dx + z * dz) / d < FIGHT.swordCos) || !this.world.sight(p.x, p.z, o.x, o.z, p.y)) continue;
+        this.hurt(o, dx, dz, w.knock, p.slot, WEAPON.sword);
+      }
+      if (p.ammo <= 0 && p.weapon === WEAPON.sword) this.disarm(p);
+    }
+    // 날아가는 것들. 빠른 탄이 벽이나 사람을 건너뛰지 않게 잘게 나눈다
+    for (const q of this.shots) {
+      const w = ARMS[q.kind], n = Math.max(1, Math.ceil((w.speed * DT) / 0.28)), h = DT / n, bomb = q.kind === WEAPON.bomb, boom = bomb || q.kind === WEAPON.bazooka; q.life--;
+      for (let i = 0; i < n && q.life > 0; i++) {
+        q.x += q.vx * h; q.z += q.vz * h; q.y += q.vy * h; q.vy -= w.gravity * h;
+        const t = this.world.pushOut(q, 0.1, 0.15), g = this.world.ground(q.x, q.z, q.y + 0.35);
+        if (bomb) { if (t) { q.vx *= -0.35; q.vz *= -0.35; } if (g && q.y < g.y + 0.16 && q.vy < 0) { q.y = g.y + 0.16; q.vy *= -0.42; q.vx *= 0.72; q.vz *= 0.72; } }
+        else if (t || (g && g.y > q.y)) { q.life = 0; break; }
+        const o = this.players.find((r) => this.foe(r, q.owner) && Math.hypot(r.x - q.x, r.z - q.z) < (boom ? 0.55 : w.radius) && q.y > r.y - 0.1 && q.y < r.y + 1.5);
+        if (!o) continue;
+        q.life = 0;
+        if (!boom) {
+          const v = Math.hypot(q.vx, q.vz) || 1, dx = q.vx / v, dz = q.vz / v;
+          if (q.kind === WEAPON.gun && o.bubble === 0 && this.contest && o.daze + 1 < FIGHT.daze) { o.daze++; o.dazeT = FIGHT.dazeLife; this.emit('weapon.hit', { slot: o.slot, other: q.owner, n: q.kind, ...this.at(o) }); }
+          else this.hurt(o, dx, dz, w.knock, q.owner, q.kind);
+        }
+      }
+      if (q.life <= 0 && boom) { q.life = 0; this.blast(q); }
+      if (q.y < -3) q.life = 0;
+    }
+    this.shots = this.shots.filter((q) => q.life > 0);
   }
   private useSnack(p: Player, aim: number) {
     const k = p.item; p.item = 0; this.tally[p.slot].snacks++; const sx = Math.sin(aim), sz = Math.cos(aim);
@@ -584,13 +694,13 @@ export class Simulation {
     }
     for (const q of this.peels) {
       q.age++; const g = this.world.ground(q.x, q.z, q.y + 0.1); if (!g) { q.age = 1e6; continue; }
-      const p = this.players.find((o) => o.grounded && this.vulnerable(o) && o.roll === 0 && (o.slot !== q.owner || q.age > SNACK.peelArm) && dist(o, q) < SNACK.peelRange && Math.abs(o.y - q.y) < 0.5);
+      const p = this.players.find((o) => o.grounded && this.vulnerable(o) && o.roll === 0 && (o.slot !== q.owner || q.age > SNACK.peelArm) && !this.ally(o.slot, q.owner) && dist(o, q) < SNACK.peelRange && Math.abs(o.y - q.y) < 0.5);
       if (p) { q.age = 1e6; this.tally[p.slot].slips++; const v = Math.hypot(p.vx, p.vz), a = v > 0.5 ? Math.atan2(p.vx, p.vz) : p.yaw; this.emit('slip', { slot: p.slot, other: q.owner, ...this.at(p) }); this.strike(p, Math.sin(a), Math.cos(a), SNACK.slipDistance, q.owner); }
     }
     this.peels = this.peels.filter((q) => q.age < SNACK.peelLife);
     for (const n of this.nuts) {
       n.life--; n.x += n.vx * DT; n.z += n.vz * DT; n.y += n.vy * DT; n.vy -= SNACK.nutGravity * DT;
-      const o = this.players.find((t) => t.slot !== n.owner && this.vulnerable(t) && Math.hypot(t.x - n.x, t.z - n.z) < SNACK.nutRange && n.y > t.y - 0.1 && n.y < t.y + 1.5);
+      const o = this.players.find((t) => this.foe(t, n.owner) && Math.hypot(t.x - n.x, t.z - n.z) < SNACK.nutRange && n.y > t.y - 0.1 && n.y < t.y + 1.5);
       if (o) { n.life = 0; const v = Math.hypot(n.vx, n.vz) || 1; this.emit('nut.hit', { slot: o.slot, other: n.owner, ...this.at(o) }); this.strike(o, n.vx / v, n.vz / v, SNACK.nutKnock, n.owner); }
       else if (this.world.pushOut({ x: n.x, y: n.y, z: n.z }, 0.12, 0.2) || (this.world.ground(n.x, n.z, n.y + 0.4)?.y ?? -9) > n.y) n.life = 0;
     }

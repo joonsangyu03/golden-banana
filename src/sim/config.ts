@@ -10,7 +10,8 @@ export const T = {
   bananaWait: sec(30),    // 광장이 열린 뒤 바나나가 나오기까지
   bananaLatest: sec(110), // 광장이 늦게 열려도 이 시각이 지났으면 바로 나온다
   rescueNpc: sec(270),
-  boardingOpen: sec(300),
+  balloonWait: sec(30),   // 바나나가 나온 뒤 열기구에 탈 수 있기까지
+  boardingP0: sec(300),   // 결말 검증용 시작점(P0)만 고정 시각을 쓴다
   collapseOuter: sec(330),
   collapseSouth: sec(360),
   limit: sec(390),
@@ -52,6 +53,25 @@ export const SNACK = {
   range: 0.85, respawn: sec(11), boost: sec(3.5), boostSpeed: 1.42, bubble: sec(6), peelLife: sec(22), peelArm: sec(0.6), peelRange: 0.55, slipDistance: 2.4,
   nutSpeed: 15, nutGravity: 7, nutLife: sec(1.4), nutRange: 0.6, nutKnock: 1.8,
 };
+/** 무기. 상자에서 줍고, 탄을 다 쓰면 사라진다. 체력은 없고 맞으면 구르며 바나나를 놓친다 */
+export const WEAPON = { none: 0, gun: 1, bazooka: 2, sword: 3, bomb: 4, sling: 5 } as const;
+export interface WeaponSpec { ammo: number; cd: number; auto: boolean; speed: number; gravity: number; up: number; life: number; knock: number; radius: number; reach: number }
+export const ARMS: WeaponSpec[] = [
+  { ammo: 0, cd: 0, auto: false, speed: 0, gravity: 0, up: 0, life: 0, knock: 0, radius: 0, reach: 0 },
+  { ammo: 12, cd: sec(0.22), auto: true, speed: 26, gravity: 0, up: 0, life: sec(0.75), knock: 1.6, radius: 0.5, reach: 17 },   // 딱총: 3발 맞으면 넘어진다
+  { ammo: 2, cd: sec(1.1), auto: false, speed: 14, gravity: 1.2, up: 0.5, life: sec(1.6), knock: 3.4, radius: 2.5, reach: 16 },  // 코코넛 바주카: 폭발
+  { ammo: 6, cd: sec(0.55), auto: false, speed: 0, gravity: 0, up: 0, life: 0, knock: 2.6, radius: 2.2, reach: 2.2 },           // 해적 칼: 앞쪽을 넓게 벤다
+  { ammo: 2, cd: sec(0.9), auto: false, speed: 8.5, gravity: 16, up: 6, life: sec(1.35), knock: 3.2, radius: 2.8, reach: 9 },    // 수박 폭탄: 튕기다가 터진다
+  { ammo: 3, cd: sec(1.2), auto: false, speed: 44, gravity: 0, up: 0, life: sec(0.75), knock: 2.2, radius: 0.42, reach: 30 },    // 저격 새총: 멀리서 한 방
+];
+export const FIGHT = { pick: 0.95, respawn: sec(13), daze: 3, dazeLife: sec(2.5), dazeSlow: 0.1, windup: sec(0.1), swordCos: Math.cos((70 * Math.PI) / 180), blastJump: 10.5, height: 0.9 };
+/** 경기 방식. half는 한 팀 인원이고, 앞 번호 절반이 노을팀 나머지가 파도팀이다 */
+export const MODES = { solo: { size: 6, half: 0 }, duo: { size: 4, half: 2 }, trio: { size: 6, half: 3 } } as const;
+export type GameMode = keyof typeof MODES;
+export const isMode = (m: unknown): m is GameMode => typeof m === 'string' && Object.hasOwn(MODES, m);
+export const teamOf = (slot: number, mode: GameMode) => (slot < MODES[mode].half ? 0 : 1);
+/** 팀전 탑승은 2대2 7초, 3대3 4초. 우리 편이 탑승 원에 함께 있으면 두 배로 빠르다 */
+export const TEAM = { catchRange: 0.95, boardHold: { solo: sec(2), duo: sec(7), trio: sec(4) } };
 export const PAD = { radius: 0.8, height: 3.3 };
 /** 섬의 변덕: 바나나가 나온 뒤 정해진 때에 10초씩 */
 export const MOOD = { at: [sec(35), sec(85), sec(140), sec(190)], life: sec(10), floatGravity: 0.42, slipAccel: 0.1, gust: 1.9 };

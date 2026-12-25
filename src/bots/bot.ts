@@ -1,8 +1,8 @@
-import { BOARD, HIT, ITEM, T } from '../sim/config';
+import { ARMS, BOARD, HIT, ITEM, T, WEAPON } from '../sim/config';
 import { Rng } from '../sim/rng';
 import type { Simulation } from '../sim/sim';
 import { IDLE, type Cmd, type Player, type SimEvent } from '../sim/types';
-import { DOORS, PULLEYS, ROPES, SNACKS, TARGETS, type V2 } from '../sim/world';
+import { CRATES, DOORS, PULLEYS, ROPES, SNACKS, TARGETS, type V2 } from '../sim/world';
 import { Nav } from './nav';
 
 export interface Controller { readonly kind: 'human' | 'bot'; cmd(sim: Simulation, slot: number): Cmd }
@@ -42,7 +42,7 @@ export class BotController implements Controller {
     if ((sim.tick + slot * 3) % 15 === 0 || !this.goal) this.goal = this.decide(sim, p);
     if (p.grabbedBy >= 0) { c.jump = !this.wasJump && p.escape === 0 && sim.tick % 24 === slot; this.wasJump = c.jump; return c; }
     if (p.hang > 0) return c;
-    if (p.roll > 0) this.breath = Math.max(this.breath, 45);
+    if (p.roll > 0) this.breath = Math.max(this.breath, sim.teams ? 34 : 45);
     const g = this.goal;
     this.fight(sim, p, c); this.play(sim, p, c);
     const near = dist(p, g) <= (g.near ?? 0.5);
@@ -117,6 +117,7 @@ export class BotController implements Controller {
       if (mine) return { x: mine.x, z: mine.z, near: 0.3, tag: 'plate' };
     }
     if (p.item === 0 && this.lazy < 0.6) { const s = sim.snacks.filter((q) => q.kind).map((q) => SNACKS[q.spot]).sort((q, r) => d2(q, p) - d2(r, p))[0]; if (s && dist(s, p) < 8) return { ...s, near: 0.4, tag: 'post' }; }
+    const gun = this.gear(sim, p, 12); if (gun) return gun;
     // 기다리는 동안 코코넛 던지기 연습
     if (p.coconut >= 0) { const t = TARGETS[(p.slot + Math.floor(sim.tick / 900)) % 3]; return { x: t.x * 0.86, z: t.z + 4.4, near: 0.7, face: t, tag: 'practice' }; }
     if (this.lazy > 0.35) {
@@ -134,23 +135,29 @@ export class BotController implements Controller {
   }
 
   private contestGoal(sim: Simulation, p: Player): Goal {
-    const b = sim.banana, bots = sim.players.filter((q) => !this.brain.humans.has(q.slot) && q.slot !== b.owner && !q.dead);
+    const b = sim.banana, bots = sim.players.filter((q) => !this.brain.humans.has(q.slot) && q.slot !== b.owner && !q.dead && (!sim.teams || q === p || sim.ally(q.slot, p.slot)));
     const ready = sim.balloonReady;
     if (sim.holding(p)) {
       const eta = dist(p, BOARD) / 4;
-      if (ready || sim.tick > T.boardingOpen - (eta + 1) * 60) return { x: BOARD.x, z: BOARD.z, near: 0.35, tag: 'board' };
+      if (ready || sim.tick > sim.balloonAt - (eta + 1) * 60) return { x: BOARD.x, z: BOARD.z, near: 0.35, tag: 'board' };
       return this.flee(sim, p);
     }
     const rank = bots.slice().sort((q, r) => d2(q, b) - d2(r, b)).indexOf(p);
     if (b.returning > 0) return rank < 2 ? { x: b.rx, z: b.rz, near: 0.8, tag: 'chase' } : this.post(sim, p, rank);
     if (b.owner === null) return rank < 2 ? { x: b.x, z: b.z, near: 0.5, tag: 'fetch' } : this.post(sim, p, rank);
+    const gun = this.gear(sim, p, sim.teams ? 9 : rank < 2 ? 3 : 10); if (gun && !(ready && dist(p, BOARD) < 6)) return gun;
+    // 우리 편이 들고 있으면 곁에서 지키고, 탈 때는 탑승 원에 함께 선다
+    if (sim.ally(b.owner, p.slot)) { const m = sim.players[b.owner]; if (ready && dist(m, BOARD) < 9) return { x: BOARD.x + [-1.1, 1.1, 0][p.slot % 3], z: BOARD.z + (p.slot % 3 === 2 ? 1.3 : 0.3), near: 0.5, tag: 'chase' }; const t = this.nearestFoe(sim, m, 9); return t ? { x: m.x + (t.x - m.x) * 0.45, z: m.z + (t.z - m.z) * 0.45, near: 0.8, tag: 'chase' } : { x: m.x, z: m.z, near: 2.2, tag: 'chase' }; }
     if (rank >= 2 && p.item === 0) { const s = sim.snacks.filter((q) => q.kind).map((q) => SNACKS[q.spot]).sort((q, r) => d2(q, p) - d2(r, p))[0]; if (s && dist(s, p) < 9 && !(ready && dist(p, BOARD) < 6)) return { ...s, near: 0.4, tag: 'post' }; }
     if (rank < 2) { const o = sim.players[b.owner]; return { x: o.x + o.vx * 0.15, z: o.z + o.vz * 0.15, near: 0.9, tag: 'chase' }; }
     return this.post(sim, p, rank);
   }
+  private nearestFoe(sim: Simulation, p: Player, r: number): Player | null { return sim.players.filter((o) => o !== p && !sim.ally(o.slot, p.slot) && !o.dead && !o.hang && dist(o, p) < r).sort((a, b) => d2(a, p) - d2(b, p))[0] ?? null; }
+  /** 빈손이면 가까운 무기 상자로 */
+  private gear(sim: Simulation, p: Player, r: number): Goal | null { if (p.weapon) return null; const s = sim.crates.filter((q) => q.kind).map((q) => CRATES[q.spot]).filter((q) => dist(q, p) < r && sim.world.validGround(q)).sort((a, b) => d2(a, p) - d2(b, p))[0]; return s ? { ...s, near: 0.35, tag: 'post' } : null; }
   /** 나머지는 출구와 우회로를 지킨다 */
   private post(sim: Simulation, p: Player, rank: number): Goal {
-    const late = sim.tick > T.boardingOpen - 8 * 60;
+    const late = sim.tick > sim.balloonAt - 8 * 60;
     const spots = late ? [{ x: 0, z: -36 }, { x: -6, z: -43.5 }, { x: 6, z: -43.5 }, { x: 0, z: -35 }] : [{ x: 0, z: -29.5 }, { x: -11, z: -29.5 }, { x: 11, z: -29.5 }, { x: 0, z: -13.5 }];
     const s = spots[(rank + 2) % 4];
     // 탑승이 시작되면 한 명은 막으러 간다
@@ -158,14 +165,14 @@ export class BotController implements Controller {
     return { ...s, near: 1.2, tag: 'post' };
   }
   private flee(sim: Simulation, p: Player): Goal {
-    const threat = Math.min(...sim.players.filter((o) => o !== p && !o.dead).map((o) => dist(o, p)));
+    const threat = Math.min(99, ...sim.players.filter((o) => o !== p && !o.dead && !sim.ally(o.slot, p.slot)).map((o) => dist(o, p)));
     if (this.hideout < 0 || sim.tick > this.hideUntil || dist(p, HIDEOUTS[this.hideout]) < 1.2 && threat < 4) {
       let best = 0, bs = -1e9;
       HIDEOUTS.forEach((h, i) => {
         if (!sim.world.validGround(h)) return;
         const dir = Math.atan2(h.x - p.x, h.z - p.z);
         let s = -dist(h, p) * 0.12 + this.rng.next() * 1.5;
-        for (const o of sim.players) if (o !== p && !o.dead) { s += Math.min(8, dist(o, h)) * 0.35; const od = dist(o, p); if (od < 6) s -= Math.max(0, Math.cos(Math.atan2(o.x - p.x, o.z - p.z) - dir)) * (6 - od) * 1.2; }
+        for (const o of sim.players) if (o !== p && !o.dead && !sim.ally(o.slot, p.slot)) { s += Math.min(8, dist(o, h)) * 0.35; const od = dist(o, p); if (od < 6) s -= Math.max(0, Math.cos(Math.atan2(o.x - p.x, o.z - p.z) - dir)) * (6 - od) * 1.2; }
         if (dist(h, p) < 3) s -= 4;
         if (s > bs) { bs = s; best = i; }
       });
@@ -177,6 +184,7 @@ export class BotController implements Controller {
   // ───────────── 전투와 줍기: 사람이든 봇이든 같은 기준
   private fight(sim: Simulation, p: Player, c: Cmd) {
     const b = sim.banana;
+    if (sim.contest && sim.holding(p) && sim.free(p)) this.pass(sim, p, c);
     if (!sim.contest || !sim.free(p) || sim.holding(p)) { this.react = -1; if (!sim.contest) this.pickReact = -1; return; }
     if (p.grabbing >= 0) {
       c.grab = true;
@@ -187,18 +195,35 @@ export class BotController implements Controller {
       if (this.pickReact < 0) this.pickReact = Math.round(this.rng.range(0.15, 0.4) * 60);
       if (this.pickReact-- <= 0) { c.use = !this.wasUse; c.aim = Math.atan2(b.x - p.x, b.z - p.z); }
     } else this.pickReact = -1;
-    if (b.owner === null) return;
-    const o = sim.players[b.owner], d = dist(o, p);
+    const o = b.owner !== null && !sim.ally(b.owner, p.slot) ? sim.players[b.owner] : sim.teams ? this.nearestFoe(sim, p, 12) : null; if (!o) return; const d = dist(o, p);
+    const rush = b.state === 'BOARDING' && b.owner === o.slot; if (rush && this.breath > 25) this.breath = 25; // 상대가 타는 중이면 숨 고를 틈이 없다
+    if (rush && sim.teams && this.react > 12) this.react = 12;
     if (this.breath > 0) { this.breath--; return; } // 한 번 덤빈 뒤에는 숨을 고른다
+    if (p.weapon) { this.shoot(sim, p, o, d, c); return; }
     if (d < HIT.pushRange - 0.1 && sim.vulnerable(o) && p.pushCd === 0 && sim.world.sight(p.x, p.z, o.x, o.z, p.y)) {
       if (this.react < 0) this.react = Math.round(this.rng.range(0.25, 0.55) * 60);
       if (this.react-- <= 0) {
         c.aim = Math.atan2(o.x - p.x, o.z - p.z);
         if (p.grabCd === 0 && d < HIT.grabRange - 0.1 && this.lazy > 0.6 && o.grabbedBy < 0) { c.grab = !this.wasGrab; this.grabHold = Math.round(this.rng.range(20, 45)); }
         else c.attack = !this.wasAtk;
-        this.react = -1; this.breath = Math.round(this.rng.range(1.0, 2.3) * 60);
+        this.react = -1; this.breath = Math.round(this.rng.range(1.0, 2.3) * (sim.teams ? 46 : 60));
       }
     } else if (d > 2.2) this.react = -1;
+  }
+
+  /** 조준은 조금 빗나가고, 쏜 뒤에는 쉰다 */
+  private burst = 0;
+  private shoot(sim: Simulation, p: Player, o: Player, d: number, c: Cmd) {
+    const k = p.weapon, w = ARMS[k], near = k === WEAPON.bazooka ? 2.6 : k === WEAPON.bomb ? 4 : 0, far = k === WEAPON.sword ? 1.9 : k === WEAPON.bomb ? 9 : Math.min(w.reach * 0.8, 15);
+    if (d < near || d > far || p.wcd > 0 || !sim.vulnerable(o) || Math.abs(o.y - p.y) > 1 || !sim.world.sight(p.x, p.z, o.x, o.z, p.y)) { if (d > far + 1) this.react = -1; return; }
+    if (this.burst <= 0) { if (this.react < 0) this.react = Math.round(this.rng.range(0.35, 0.8) * 60); if (this.react-- > 0) return; this.burst = k === WEAPON.gun ? 4 : 1; }
+    const t = w.speed ? d / w.speed : 0, e = this.rng.range(-1, 1) * (k === WEAPON.sword ? 0.1 : 0.03 + 0.5 / (d + 3)); c.aim = Math.atan2(o.x + o.vx * t * 0.7 - p.x, o.z + o.vz * t * 0.7 - p.z) + e; c.attack = w.auto || !this.wasAtk;
+    if (c.attack && --this.burst <= 0) { this.react = -1; this.breath = Math.round(this.rng.range(1.2, 2.8) * (sim.teams ? 46 : 60)); }
+  }
+  /** 쫓기면 비어 있는 우리 편에게 던진다 */
+  private pass(sim: Simulation, p: Player, c: Cmd) {
+    const m = sim.mates(p).filter((q) => sim.free(q) && dist(q, p) >= 3 && dist(q, p) <= 6.8).sort((a, q) => d2(a, BOARD) - d2(q, BOARD))[0]; if (!m || sim.banana.state === 'BOARDING' || (sim.tick + p.slot * 11) % 10 !== 0) return; const d = dist(m, p); if (d < 3 || d > 6.8 || !sim.world.sight(p.x, p.z, m.x, m.z, p.y)) return;
+    const f = this.nearestFoe(sim, p, 2.6), g = this.nearestFoe(sim, m, 1.5); if (f && !g && this.rng.next() < 0.5) { c.aim = Math.atan2(m.x - p.x, m.z - p.z); c.attack = !this.wasAtk; }
   }
 
   // ───────────── 간식과 감정 표현
@@ -209,7 +234,7 @@ export class BotController implements Controller {
     if (this.mood) { c.emote = this.mood; this.mood = 0; }
     if (!p.item || sim.holding(p) || !sim.free(p)) { this.snackWait = Math.round(this.rng.range(0.6, 2.2) * 60); return; }
     if (this.snackWait-- > 0) return;
-    const o = b.owner !== null ? sim.players[b.owner] : null, d = o ? dist(o, p) : 99;
+    const o = b.owner !== null && !sim.ally(b.owner, p.slot) ? sim.players[b.owner] : sim.teams ? this.nearestFoe(sim, p, 9) : null, d = o ? dist(o, p) : 99;
     if (p.item === ITEM.nut) { if (!o || d < 2.5 || d > 9 || !sim.vulnerable(o) || !sim.world.sight(p.x, p.z, o.x, o.z, p.y)) return; const t = d / 15, e = this.rng.range(-0.09, 0.09); c.aim = Math.atan2(o.x + o.vx * t - p.x, o.z + o.vz * t - p.z) + e; }
     else if (p.item === ITEM.chili) { if (sim.contest ? d < 4 : this.rng.next() > 0.01) return; }
     else if (p.item === ITEM.bubble) { if (sim.contest ? d > 4 : this.rng.next() > 0.01) return; }
