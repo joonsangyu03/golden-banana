@@ -20,7 +20,16 @@ async function open(w) {
   throw new Error('health');
 }
 
+/** 켜져 있는 서버의 공개 방만 모은다. 보기만 하는 사람 때문에 서버를 새로 켜지는 않는다 */
+async function list(res) {
+  const now = Math.floor(Date.now() / WINDOW), got = await Promise.all([now, now - 1].map(async (w) => {
+    try { const s = await Sandbox.get({ name: nameOf(w), resume: false }); if (s.status !== 'running') return []; const r = await fetch(s.domain(PORT), { signal: AbortSignal.timeout(2500) }); return r.ok ? (await r.json()).list ?? [] : []; } catch { return []; }
+  }));
+  res.setHeader('cache-control', 'public, max-age=0, s-maxage=3'); return res.status(200).json({ list: got.flat().slice(0, 30) });
+}
+
 export default async function handler(req, res) {
+  if (req.method === 'GET') return list(res);
   res.setHeader('cache-control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ why: 'POST만 받아요' });
   const now = Math.floor(Date.now() / WINDOW), q = String(req.query.code ?? '').toUpperCase(); let w = now;

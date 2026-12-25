@@ -5,6 +5,7 @@ import { encodeSim, Reader, syncCmd } from './codec';
 
 export interface Sock { send(d: string | Uint8Array): void; close(): void; buffered(): number }
 export interface Seat { token: string; name: string; sock: Sock | null; slot: number; lastSeen: number; net: NetController; host: boolean }
+export interface RoomCard { code: string; host: string; n: number; full: boolean; play: boolean }
 export const cleanName = (s: unknown) => (typeof s === 'string' ? s : '').replace(/[<>&"'`\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, '').replace(/\s+/g, ' ').trim().slice(0, 8) || '원숭이';
 const SNAP = 4; // 60Hz 중 4틱마다 → 초당 15번
 
@@ -32,12 +33,12 @@ export class Room {
   join(sock: Sock, name: string, token: string, want: number): Seat | string {
     this.touched = Date.now(); const back = this.seats.find((s) => s.token === token && token.length > 8);
     if (back) { // 같은 슬롯으로 복귀. 봇 입력을 먼저 끊는다
-      if (back.sock && back.sock !== sock) back.sock.close(); back.sock = sock; back.lastSeen = Date.now(); back.net.reset(); if (this.match && this.phase === 'play') { this.match.replace(back.slot, back.net); this.begin(back); } this.sync(); return back;
+      if (back.sock && back.sock !== sock) back.sock.close(); back.sock = sock; back.lastSeen = Date.now(); back.net.reset(); if (this.match && this.phase === 'play') this.match.replace(back.slot, back.net); this.sync(); if (this.phase === 'play') this.begin(back); return back; // 자리 정보를 먼저 보내야 화면이 내 슬롯을 안다
     }
     if (this.seats.length >= 6) return '방이 가득 찼어요';
     const seat: Seat = { token: crypto.randomUUID(), name: cleanName(name), sock, slot: this.freeSlot(want), lastSeen: Date.now(), net: new NetController(), host: !this.seats.some((s) => s.host && s.sock) }; this.seats.push(seat);
-    if (this.phase === 'play' && this.match) { this.match.replace(seat.slot, seat.net); this.begin(seat); } // 진행 중이면 봇 자리를 이어받는다
-    this.sync(); return seat;
+    if (this.phase === 'play' && this.match) this.match.replace(seat.slot, seat.net); // 진행 중이면 봇 자리를 이어받는다
+    this.sync(); if (this.phase === 'play' && this.match) this.begin(seat); return seat;
   }
   leave(seat: Seat, forget: boolean) {
     seat.sock = null; seat.lastSeen = Date.now(); if (this.match && this.phase === 'play') this.match.replace(seat.slot); // 봇이 이어받고 소유권은 그대로
@@ -48,12 +49,15 @@ export class Room {
   private tell(s: Seat, o: unknown) { s.sock?.send(JSON.stringify(o)); }
   cast(o: unknown) { const d = JSON.stringify(o); for (const s of this.seats) s.sock?.send(d); }
   info() { return { code: this.code, open: this.open, phase: this.phase, round: this.round, seats: this.seats.map((s) => ({ slot: s.slot, name: s.name, host: s.host, on: !!s.sock })) }; }
+  /** 방 목록 한 줄. 토큰이나 접속 정보는 넣지 않는다 */
+  card(): RoomCard { return { code: this.code, host: this.seats.find((s) => s.host)?.name ?? this.seats[0]?.name ?? '', n: this.live, full: this.seats.length >= 6, play: this.phase === 'play' }; }
   sync() { for (const s of this.seats) this.tell(s, { t: 'room', ...this.info(), you: s.slot, token: s.token }); }
   private begin(s: Seat) { this.tell(s, { t: 'begin', seed: this.match!.sim.seed, round: this.round }); s.sock?.send(encodeSim(this.match!.sim, s.net.ack, this.count)); }
 
-  onText(seat: Seat, m: { t?: string; slot?: number }) {
+  onText(seat: Seat, m: { t?: string; slot?: number; name?: string }) {
     this.touched = Date.now();
     if (m.t === 'start' && seat.host && this.phase !== 'play') this.start();
+    else if (m.t === 'name' && typeof m.name === 'string' && m.name.trim()) { seat.name = cleanName(m.name); this.sync(); }
     else if (m.t === 'slot' && this.phase !== 'play' && Number.isInteger(m.slot) && m.slot! >= 0 && m.slot! < 6 && !this.seats.some((s) => s.slot === m.slot)) { seat.slot = m.slot!; this.sync(); }
   }
   onBinary(seat: Seat, d: Uint8Array) { // [개수, 첫 seq, 입력...]

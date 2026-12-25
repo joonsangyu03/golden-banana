@@ -1,6 +1,7 @@
 import { Simulation } from '../sim/sim';
 import { IDLE, type Cmd, type SimEvent } from '../sim/types';
 import type { Controller } from '../bots/bot';
+import type { RoomCard } from './room';
 import { quantize, Reader, syncCmd, syncSim, Writer } from './codec';
 
 export interface RoomInfo { code: string; open: boolean; phase: 'wait' | 'play' | 'done'; round: number; seats: { slot: number; name: string; host: boolean; on: boolean }[]; you: number; token: string }
@@ -31,21 +32,23 @@ export type NetState = 'off' | 'finding' | 'joining' | 'in' | 'retry';
 export class NetClient {
   ws: WebSocket | null = null; room: RoomInfo | null = null; state: NetState = 'off'; match: OnlineMatch | null = null; name = '';
   onRoom = () => {}; onBegin = (_seed: number, _round: number) => {}; onState = (_s: NetState, _why?: string) => {};
-  private want: { t: string; code?: string; slot: number } | null = null; private tries = 0; private keep = 0; private gen = 0;
+  private want: { t: string; code?: string; slot: number; open?: boolean } | null = null; private tries = 0; private keep = 0; private gen = 0;
   /** 아티팩트처럼 외부 연결이 막힌 곳에서는 온라인을 숨긴다 */
   static available() { return import.meta.env.DEV || /(^|\.)vercel\.app$|^localhost$/.test(location.hostname) || document.documentElement.dataset.online === '1'; }
   private set(s: NetState, why?: string) { this.state = s; this.onState(s, why); }
 
+  /** 지금 열려 있는 공개 방 */
+  static async rooms(): Promise<RoomCard[]> { const r = await fetch(import.meta.env.DEV ? `http://${location.hostname}:8787/` : '/api/server'); if (!r.ok) throw new Error(); return (await r.json()).list ?? []; }
   private async find(code: string): Promise<string> {
     if (import.meta.env.DEV) return `ws://${location.hostname}:8787`;
     const r = await fetch('/api/server' + (code ? '?code=' + encodeURIComponent(code) : ''), { method: 'POST' }), j = await r.json().catch(() => ({})); if (!r.ok || !j.url) throw new Error(j.why ?? '온라인 서버를 켜지 못했어요'); return j.url;
   }
-  async go(t: 'create' | 'quick' | 'join', name: string, slot: number, code = '') { this.leave(); this.name = name; this.want = { t, code: code.toUpperCase(), slot }; this.tries = 0; await this.connect(); }
+  async go(t: 'create' | 'quick' | 'join', name: string, slot: number, code = '', open = true) { this.leave(); this.name = name; this.want = { t, code: code.toUpperCase(), slot, open }; this.tries = 0; await this.connect(); }
   private async connect() {
     const w = this.want; if (!w) return; const gen = ++this.gen; this.set(this.tries ? 'retry' : 'finding'); let url: string;
     try { url = await this.find(w.code ?? ''); } catch (e) { if (gen !== this.gen) return; if (this.tries && ++this.tries < 6) { setTimeout(() => { if (gen === this.gen) void this.connect(); }, 2000); return; } this.want = null; return this.set('off', (e as Error).message); }
     if (gen !== this.gen) return; if (!this.tries) this.set('joining'); const ws = new WebSocket(url); ws.binaryType = 'arraybuffer'; this.ws = ws; const to = setTimeout(() => ws.close(), 9000);
-    ws.onopen = () => { clearTimeout(to); ws.send(JSON.stringify({ t: w.t, code: w.code, name: this.name, slot: w.slot, token: w.code ? seatMemo.get(w.code) : '' })); };
+    ws.onopen = () => { clearTimeout(to); ws.send(JSON.stringify({ t: w.t, code: w.code, name: this.name, slot: w.slot, open: w.open, token: w.code ? seatMemo.get(w.code) : '' })); };
     ws.onmessage = (e) => {
       if (gen !== this.gen) return; if (typeof e.data !== 'string') { this.match?.snapshot(e.data); return; } const m = JSON.parse(e.data);
       if (m.t === 'room') { this.room = m; this.tries = 0; this.want = { t: 'join', code: m.code, slot: m.you }; seatMemo.set(m.code, m.token); if (this.state !== 'in') this.set('in'); this.onRoom(); }

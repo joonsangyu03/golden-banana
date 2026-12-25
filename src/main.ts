@@ -58,7 +58,7 @@ class Game {
   /** 화질 단계. 휴대폰은 가벼운 쪽에서 시작한다 */
   tune() { const low = tier() === 'low'; document.body.classList.toggle('low', low); this.layers = low ? 8 : 18; this.ratio = Math.min(devicePixelRatio || 1, low ? (TOUCH ? 1.35 : 1) : 1.5); if (low) this.post = null; else this.post ??= new Post(this.renderer, 4); this.slow = this.good = this.frames = 0; this.base = null; this.locked = false; }
   private env() { const s = new THREE.Scene(), g = new THREE.SphereGeometry(10, 24, 16), c: number[] = [], p = g.attributes.position, a = new THREE.Color('#e4d6bd'), h = new THREE.Color('#dfeeea'), z = new THREE.Color('#7fb2c4'); for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 10, k = y < 0 ? h.clone().lerp(a, Math.min(1, -y * 3)) : h.clone().lerp(z, Math.sqrt(y)); c.push(k.r, k.g, k.b); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); s.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }))); const sun = new THREE.Mesh(new THREE.SphereGeometry(1.3, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(14, 12, 9) })); sun.position.set(-5, 6, 4); s.add(sun); const pm = new THREE.PMREMGenerator(this.renderer); this.scene.environment = pm.fromScene(s, 0.02).texture; this.scene.environmentIntensity = 0.5; pm.dispose(); }
-  resize() { const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false); this.post?.size(Math.round(w * this.ratio), Math.round(h * this.ratio)); this.orbit.cam.aspect = w / h; this.orbit.cam.updateProjectionMatrix(); }
+  resize() { const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false); this.post?.size(Math.round(w * this.ratio), Math.round(h * this.ratio)); const asp = (this.orbit.cam.aspect = w / h); this.orbit.cam.fov = Math.max(52, Math.min(78, (2 * Math.atan(Math.tan(0.35) / asp) * 180) / Math.PI)); /* 세로 화면은 좌우 시야 40°를 지키도록 위아래를 넓힌다 */ this.orbit.cam.updateProjectionMatrix(); }
 
   /** 새 경기. 이전 경기의 입력 리스너, 메시, 루프는 모두 정리한다 */
   build(mode: Mode, scenario: 'normal' | 'p0' = 'normal', seed = (Math.random() * 1e9) | 0, netRound = 0) {
@@ -133,7 +133,7 @@ class Game {
       const v = Math.hypot(p.vx, p.vz) * (p.grounded || !p.dead ? 1 : 0), u = p.use?.kind; a.spd = v;
       const pose: PoseInput = { ...IDLE_POSE, speed: p.windup ? 0 : v, grounded: p.grounded, vy: p.vy, roll: p.roll / HIT.roll, hang: p.hang, grabbed: p.grabbedBy >= 0, grabbing: p.grabbing >= 0, carry: s.holding(p), boarding: s.banana.state === 'BOARDING' && s.holding(p) ? s.banana.boardTicks / 120 : 0, windup: p.windup > 0, throwing: p.throwAnim / 18, work: u === 'handle' ? 'rope' : u === 'pulley' ? 'pulley' : u === 'rescue' ? 'rescue' : '', coconut: p.coconut >= 0 };
       let yaw = a.yaw, y = a.y; if (p.pushCd > 72 && p.windup === 0 && p.pushCd <= 81) pose.throwing = 0.5;
-      if (this.mode === 'lobby') { const sl = [0, -1, 1, -2, 2, 3][i]; a.x = 1.28 + sl * 0.84; a.z = 34.5 + Math.abs(sl) * 0.35; y = a.y = 0; yaw = -0.25; Object.assign(pose, IDLE_POSE); if (i === set.slot) { pose.result = 'wave'; a.z += 0.55; } }
+      if (this.mode === 'lobby') { const sl = [0, -1, 1, -2, 2, 3][i]; a.x = 1.28 + sl * 0.84; a.z = 34.5 + Math.abs(sl) * 0.35; y = a.y = 0; yaw = -0.25; if (this.orbit.cam.aspect < 0.8) { a.x = [0, -0.98, 0.98, -0.49, 0.49, 1.42][i] - 0.2; a.z = i < 3 ? 34.6 : 33.5; yaw = -0.05; } Object.assign(pose, IDLE_POSE); if (i === set.slot) { pose.result = 'wave'; a.z += 0.55; } }
       if (this.mode === 'result') this.resultPose(i, pose, a, (yy) => (yaw = yy), (yy) => (y = yy));
       a.m.root.position.set(a.x, y, a.z); a.m.root.rotation.y = yaw; a.m.root.visible = !(p.dead > 0) && y > -1.9 && !(this.mode === 'play' && i === this.me && this.orbit.dist < 1.25); if (!p.grounded && y < -0.5 && !a.splash && !p.dead) { a.splash = true; this.fx.burst(a.x, -0.5, a.z, 26, '#f4fbf8', { sp: 2.4, up: 5, s: 0.12, g: 11, life: 0.9 }); } if (y > 0) a.splash = false;
       const d = Math.hypot(camP.x - a.x, camP.z - a.z); a.m.setLayers(Math.round(this.layers * (d < 7 ? 1 : d < 13 ? 0.67 : d < 24 ? 0.45 : 0.28))); a.m.update(dt, pose);
@@ -147,7 +147,8 @@ class Game {
     this.updateNpc(dt, npcRope);
     this.pings = this.pings.filter((p) => { p.t -= dt; p.m.children[1].position.y = 1.4 + Math.sin(p.t * 8) * 0.15; p.m.children[0].scale.setScalar(1 + ((3 - p.t) % 1) * 0.5); if (p.t <= 0) this.scene.remove(p.m); return p.t > 0; });
     this.fx.update(dt); const me = this.actors[this.me], b = s.banana, focus = new V(me.x, me.y, me.z);
-    if (this.mode === 'lobby') { const t = this.lobbyT, asp = this.orbit.cam.aspect, z = asp < 1.4 ? 3 : 0; this.orbit.cam.position.set(-0.9 + Math.sin(t * 0.18) * 0.35, 1.25, 40.5 + z); this.orbit.cam.lookAt(0.55, 1.75, 30); focus.set(1.5, 0, 34); }
+    if (this.mode === 'lobby' && this.orbit.cam.aspect < 0.8) { this.orbit.cam.position.set(Math.sin(this.lobbyT * 0.18) * 0.25, 1.35, 39.9); this.orbit.cam.lookAt(0, 0.95, 34); focus.set(0, 0, 34); }
+    else if (this.mode === 'lobby') { const t = this.lobbyT, asp = this.orbit.cam.aspect, z = asp < 1.4 ? 3 : 0; this.orbit.cam.position.set(-0.9 + Math.sin(t * 0.18) * 0.35, 1.25, 40.5 + z); this.orbit.cam.lookAt(0.55, 1.75, 30); focus.set(1.5, 0, 34); }
     else if (this.mode === 'play') this.orbit.update(dt || 0.0001, focus, s.world); else this.resultCam(dt);
     this.island.update(dt, focus, b.returning ? null : new V(L(this.prevBan.x, b.x, k), L(this.prevBan.y, b.y, k), L(this.prevBan.z, b.z, k)), 0, b.owner !== null);
     for (const o of this.island.palms) { const cr = o.userData.crown as THREE.Mesh, m = cr.material as THREE.MeshStandardMaterial, near = Math.hypot(o.position.x - camP.x, o.position.z - camP.z) < 3.6; m.transparent = near; m.opacity = near ? 0.22 : 1; m.depthWrite = !near; }
@@ -166,7 +167,7 @@ class Game {
   private resultPose(i: number, pose: PoseInput, a: Actor, yaw: (v: number) => void, y: (v: number) => void) {
     const w = this.match.sim.winner, t = this.resultT; Object.assign(pose, IDLE_POSE);
     if (i === w) { pose.result = 'win'; a.x = BALLOON.x; a.z = BALLOON.z + 0.22; y(2.2 + this.island.rise + (this.island.balloon.position.y - 2 - this.island.rise)); yaw(0); return; }
-    const L = this.losers(), n = L.indexOf(i), off = (n - (L.length - 1) / 2) * 1.05; a.x = off; a.z = -42.1 + Math.abs(off) * 0.22; y(2); yaw(w === null ? 0 : Math.PI); pose.result = w === null ? 'lose' : t < 0.4 ? '' : 'wave';
+    const L = this.losers(), n = L.indexOf(i), off = (n - (L.length - 1) / 2) * (this.orbit.cam.aspect < 0.8 ? 0.76 : 1.05); a.x = off; a.z = -42.1 + Math.abs(off) * 0.22; y(2); yaw(w === null ? 0 : Math.PI); pose.result = w === null ? 'lose' : t < 0.4 ? '' : 'wave';
   }
   private resultCam(dt: number) {
     const t = this.resultT, w = this.match.sim.winner, k = dt ? 1 - Math.exp(-dt * 4.5) : 0, bal = this.island.balloon.position;
@@ -184,7 +185,7 @@ class Game {
 
 // ───────────── 메뉴
 let game: Game; try { game = new Game(); } catch (e) { $('#load').textContent = '이 브라우저에서는 3D를 켤 수 없어요. 하드웨어 가속을 확인해 주세요.'; throw e; }
-const KEYS: [string, string][] = TOUCH ? [['왼쪽 화면', '끌어서 이동'], ['오른쪽 빈 곳', '끌어서 시점'], ['큰 화살표', '점프, 잡혔을 때 탈출'], ['동그라미', '빨개지면 누르기: 줄·줍기·탑승'], ['밀기', '들고 있으면 던지기로 바뀜'], ['손바닥', '꾹 눌러 잡기, 이어서 던지기'], ['간식 칸', '주운 간식 쓰기'], ['핀', '여기로 와! 핑']] : [['W A S D', '이동'], ['마우스', '시점 (방향키도 가능)'], ['Space', '점프'], ['E', '줄·도르래·구조·줍기·탑승'], ['좌클릭', '밀기 / 들고 있으면 던지기'], ['우클릭', '잡아당기기, 이어서 좌클릭으로 던지기'], ['R', '간식 쓰기'], ['1 2 3 4', '감정 표현'], ['Q', '여기로 와! 핑'], ['Esc · P', '멈춤']];
+const KEYS: [string, string][] = TOUCH ? [['왼쪽 아래', '끌어서 이동'], ['그 밖의 빈 곳', '끌어서 시점'], ['큰 화살표', '점프, 잡혔을 때 탈출'], ['동그라미', '빨개지면 누르기: 줄·줍기·탑승'], ['밀기', '들고 있으면 던지기로 바뀜'], ['손바닥', '꾹 눌러 잡기, 이어서 던지기'], ['간식 칸', '주운 간식 쓰기'], ['핀', '여기로 와! 핑']] : [['W A S D', '이동'], ['마우스', '시점 (방향키도 가능)'], ['Space', '점프'], ['E', '줄·도르래·구조·줍기·탑승'], ['좌클릭', '밀기 / 들고 있으면 던지기'], ['우클릭', '잡아당기기, 이어서 좌클릭으로 던지기'], ['R', '간식 쓰기'], ['1 2 3 4', '감정 표현'], ['Q', '여기로 와! 핑'], ['Esc · P', '멈춤']];
 $('#keys').innerHTML = KEYS.map(([k, v]) => `<div><span class="key">${k}</span><span>${v}</span></div>`).join('') + (TOUCH ? '' : '<div><span class="key">패드</span><span>A 점프, X 행동, RT/LT 밀기·잡기, B 간식, Y 핑</span></div>');
 function settingsUi() {
   const row = (l: string, c: string) => `<label><span>${l}</span>${c}</label>`, rng = (id: string, v: number, max = 1, min = 0) => `<input type="range" id="${id}" min="${min}" max="${max}" step="0.05" value="${v}">`, chk = (id: string, v: boolean) => `<input type="checkbox" id="${id}" ${v ? 'checked' : ''}>`;
@@ -194,8 +195,8 @@ function settingsUi() {
 }
 function pickUi() { $('#pick').innerHTML = CHARS.map((c, i) => `<button data-s="${i}" aria-pressed="${i === set.slot}">${badge(i, c)}${NAMES[c]}</button>`).join(''); }
 $('#pick').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; set.slot = +b.dataset.s!; saveSettings(set); game.audio.unlock(); game.audio.ui(); pickUi(); };
-/** 휴대폰: 전체 화면과 가로 고정을 시도한다. 막힌 기기는 회전 안내로 대신한다 */
-const wide = () => { if (!TOUCH) return; try { void document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); } catch { /* 지원하지 않는 기기 */ } };
+/** 휴대폰: 전체 화면을 시도한다. 방향은 고정하지 않아 세로와 가로 모두 된다 */
+const wide = () => { if (!TOUCH) return; try { void document.documentElement.requestFullscreen?.().catch(() => {}); } catch { /* 지원하지 않는 기기 */ } };
 const intro = new Intro(TOUCH);
 /** 영상이 도는 동안 게임 소리와 3D 그리기를 멈춘다 */
 const film = async () => { game.cine = true; game.audio.suspend(); await intro.play(set.vol.mute ? 0 : Math.min(1, set.vol.Master * 1.15)); game.cine = false; };
@@ -207,27 +208,43 @@ $('#emo').innerHTML = EMOTE_SVG.slice(1).map((v, i) => `<button data-e="${i + 1}
 // ───────────── 온라인
 const nn = $<HTMLInputElement>('#nname'), nc = $<HTMLInputElement>('#ncode'), why = (t: string) => ($('#nwhy').textContent = t);
 const invite = () => location.origin + location.pathname + '?room=' + net.room!.code;
-function netUi(on = true) { $('#net').classList.toggle('hide', !on); $('#title').classList.toggle('hide', on || game.mode !== 'lobby'); $('#n1').classList.toggle('hide', !!net.room); $('#n2').classList.toggle('hide', !net.room); }
+const nick = () => ['졸린', '배고픈', '신난', '느긋한', '용감한', '수상한', '날쌘'][Math.floor(Math.random() * 7)] + '원숭이';
+/** 주소에 방 코드를 남겨 새로고침해도 같은 자리로 돌아온다 */
+const mark = (code: string | null) => { try { const u = new URL(location.href); if (code) u.searchParams.set('room', code); else u.searchParams.delete('room'); if (u.href !== location.href) history.replaceState(null, '', u); } catch { /* 주소를 못 바꾸는 곳 */ } };
+let listT = 0, listKey = '';
+/** 방 목록. 화면에 보이는 동안만 5초마다 새로 받는다 */
+async function rooms() {
+  clearTimeout(listT); if ($('#net').classList.contains('hide') || $('#n1').classList.contains('hide') || document.hidden) return;
+  let l: Awaited<ReturnType<typeof NetClient.rooms>> | null = null; try { l = await NetClient.rooms(); } catch { /* 아래에서 안내 */ }
+  const h = !l ? '<p>목록을 불러오지 못했어요. 곧 다시 해 볼게요</p>' : l.length ? l.map((r) => { const full = r.full; return `<button data-c="${esc(r.code)}" ${full ? 'disabled' : ''}><b>${esc(r.host)}의 방</b><small>${r.play ? '경기 중, 바로 끼어들기' : '기다리는 중'}</small><i>${r.n}/6</i><em>${full ? '가득 참' : '들어가기'}</em></button>`; }).join('') : '<p>아직 열린 방이 없어요. 먼저 만들어 보세요</p>';
+  if (h !== listKey) $('#rooms').innerHTML = listKey = h; clearTimeout(listT); listT = window.setTimeout(rooms, 5000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void rooms(); });
+function netUi(on = true) { $('#net').classList.toggle('hide', !on); $('#title').classList.toggle('hide', on || game.mode !== 'lobby'); $('#n1').classList.toggle('hide', !!net.room); $('#n2').classList.toggle('hide', !net.room); if (on && !net.room) void rooms(); }
 function roomUi() {
-  const r = net.room; if (!r) return; if (game.mode === 'result') game.againUi(); if (game.mode !== 'lobby') { game.names = CHARS.map((c, i) => r.seats.find((q) => q.slot === i)?.name ?? NAMES[c] + ' 봇'); return; }
+  const r = net.room; if (!r) return; mark(r.code); $('#net').classList.remove('auto'); const mine = r.seats.find((s) => s.slot === r.you)?.name ?? ''; if (document.activeElement !== $('#rname')) $<HTMLInputElement>('#rname').value = mine; if (game.mode === 'result') game.againUi(); if (game.mode !== 'lobby') { game.names = CHARS.map((c, i) => r.seats.find((q) => q.slot === i)?.name ?? NAMES[c] + ' 봇'); return; }
   netUi(); $('#code').textContent = r.code; $('#seats').innerHTML = CHARS.map((c, i) => { const s = r.seats.find((q) => q.slot === i); return `<button data-s="${i}" class="${s ? (i === r.you ? 'me' : '') : 'bot'}">${badge(i, c)}<span>${s ? esc(s.name) : '빈자리'}<small>${s ? (s.host ? '방장' : '준비됨') : '봇이 채워요'}</small></span></button>`; }).join('');
   const h = net.host; $('#ngo').classList.toggle('hide', !h); $('#nnote').textContent = h ? (r.seats.length > 1 ? `${r.seats.length}명 모였어요` : '친구를 기다리거나 바로 시작해요') : r.phase === 'play' ? '경기 중이에요' : '방장이 시작하면 열려요'; if (set.slot !== r.you) { set.slot = r.you; saveSettings(set); pickUi(); }
 }
-$('#online').onclick = async () => { game.audio.unlock(); if (!intro.seen) { await film(); game.audio.resume(false); } why(''); nn.value = set.name; netUi(); };
-$('#nback').onclick = () => { net.leave(); netUi(false); }; $('#nleave').onclick = () => { net.leave(); netUi(false); why(''); };
-const enter = (t: 'create' | 'quick' | 'join') => { const name = nn.value.trim(); if (!name) { why('이름을 먼저 적어 주세요'); nn.focus(); return; } if (t === 'join' && nc.value.trim().length < 5) { why('방 코드 5자리를 적어 주세요'); nc.focus(); return; } set.name = name; saveSettings(set); game.audio.unlock(); void net.go(t, name, set.slot, t === 'join' ? nc.value.trim() : ''); };
+$('#online').onclick = async () => { game.audio.unlock(); if (!intro.seen) { await film(); game.audio.resume(false); } why(''); nn.value = set.name || nick(); netUi(); };
+$('#nback').onclick = () => { net.leave(); mark(null); netUi(false); }; $('#nleave').onclick = () => { net.leave(); mark(null); why(''); nn.value = set.name || nick(); netUi(); };
+$('#rname').onchange = () => { const i = $<HTMLInputElement>('#rname'), v = i.value.trim(); if (!v) return; set.name = net.name = v; saveSettings(set); net.say({ t: 'name', name: v }); }; $('#rname').onkeydown = (e) => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); };
+$('#rooms').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) enter('join', b.dataset.c!); };
+const enter = (t: 'create' | 'quick' | 'join', code = nc.value.trim()) => { const name = nn.value.trim() || nick(); nn.value = name; if (t === 'join' && code.length < 5) { why('방 코드 5자리를 적어 주세요'); nc.focus(); return; } set.name = name; saveSettings(set); game.audio.unlock(); void net.go(t, name, set.slot, t === 'join' ? code : '', $<HTMLInputElement>('#nopen').checked); };
 $('#nmake').onclick = () => enter('create'); $('#nquick').onclick = () => enter('quick'); $('#njoin').onclick = () => enter('join'); nc.onkeydown = (e) => { if (e.key === 'Enter') enter('join'); };
 $('#ngo').onclick = () => { wide(); net.say({ t: 'start' }); }; $('#seats').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) net.say({ t: 'slot', slot: +b.dataset.s! }); };
-$('#nlink').onclick = () => { const b = $('#nlink'), done = (t: string) => { b.textContent = t; setTimeout(() => (b.textContent = '초대 링크 복사'), 1800); }; navigator.clipboard?.writeText(invite()).then(() => done('복사했어요')).catch(() => done(net.room!.code)); };
-net.onState = (s, m) => { document.querySelectorAll<HTMLButtonElement>('#nmake,#nquick,#njoin').forEach((b) => (b.disabled = s === 'finding' || s === 'joining')); if (s === 'finding') why('서버를 깨우는 중… 처음엔 10초쯤 걸려요'); else if (s === 'joining') why('들어가는 중…'); else if (s === 'retry') { why('다시 연결하는 중…'); if (game.mode === 'play') game.hud.toast('다시 연결하는 중…', 2); } else if (s === 'off') { why(m ?? ''); if (game.online) game.lobby(); netUi(); } else why(''); };
+$('#nlink').textContent = TOUCH && 'share' in navigator ? '친구 초대하기' : '초대 링크 복사';
+$('#nlink').onclick = () => { const b = $('#nlink'), old = '초대 링크 복사'; if (TOUCH && 'share' in navigator) { void navigator.share({ title: 'GOLDEN BANANA', text: `${net.name || '친구'}의 방으로 초대해요. 누르면 바로 들어와요!`, url: invite() }).catch(() => {}); return; } const done = (t: string) => { b.textContent = t; setTimeout(() => (b.textContent = old), 1800); }; navigator.clipboard?.writeText(invite()).then(() => done('복사했어요')).catch(() => done(net.room!.code)); };
+net.onState = (s, m) => { document.querySelectorAll<HTMLButtonElement>('#nmake,#nquick,#njoin,#rooms button').forEach((b) => (b.disabled = s === 'finding' || s === 'joining')); if (s === 'finding') why('서버를 깨우는 중… 처음엔 10초쯤 걸려요'); else if (s === 'joining') why('들어가는 중…'); else if (s === 'retry') { why('다시 연결하는 중…'); if (game.mode === 'play') game.hud.toast('다시 연결하는 중…', 2); } else if (s === 'off') { $('#net').classList.remove('auto'); mark(null); why(m ?? ''); if (game.online) game.lobby(); netUi(); } else why(''); };
 net.onRoom = roomUi; net.onBegin = (seed, round) => game.begin(seed, round);
 if (!NetClient.available()) $('#online').classList.add('hide');
 $('#help').onclick = () => { game.audio.unlock(); $('#ptitle').textContent = '조작과 설정'; $('#resume').textContent = '닫기'; $('#quit').classList.add('hide'); $('#pause').classList.remove('hide'); $('#resume').focus({ preventScroll: true }); };
-$('#resume').onclick = () => game.resume(); $('#quit').onclick = () => { game.paused = false; game.audio.resume(false); net.leave(); game.lobby(); };
+$('#resume').onclick = () => game.resume(); $('#quit').onclick = () => { game.paused = false; game.audio.resume(false); net.leave(); mark(null); game.lobby(); };
 pickUi(); settingsUi();
 
 const q = new URLSearchParams(location.search);
-if (q.get('room') && NetClient.available()) setTimeout(() => { nc.value = q.get('room')!.slice(0, 5).toUpperCase(); nn.value = set.name; netUi(); why(set.name ? '코드로 들어가기를 눌러 주세요' : '이름을 적고 코드로 들어가기를 눌러 주세요'); }, 400);
+// 초대 링크: 묻지 않고 바로 방으로 들어간다. 이름은 방 안에서 바꿀 수 있다
+if (q.get('room') && NetClient.available()) setTimeout(() => { nn.value = set.name || nick(); addEventListener('pointerdown', () => game.audio.unlock(), { once: true }); $('#net').classList.add('auto'); netUi(); set.name = nn.value; saveSettings(set); void net.go('join', nn.value, set.slot, q.get('room')!.slice(0, 5)); }, 400);
 setTimeout(() => {
   game.lobby(); $('#load').classList.add('hide'); setTimeout(() => intro.warm(), 600);
   // 개발용 입구. 빌드에는 들어가지 않는다: ?dev=p0, &auto=1, &seed=3

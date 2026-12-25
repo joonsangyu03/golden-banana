@@ -10,7 +10,7 @@ const ICON: Record<string, string> = {
   use: '<circle cx="20" cy="20" r="9" fill="none" stroke="currentColor" stroke-width="4.5"/><circle cx="20" cy="20" r="3.5" fill="currentColor"/>',
   ping: '<path d="M20 5a11 11 0 0 1 11 11c0 8-11 19-11 19S9 24 9 16A11 11 0 0 1 20 5Z" fill="currentColor"/>',
 };
-/** 휴대폰 가로 조작. 왼쪽 어디든 스틱, 오른쪽 빈 곳은 시점, 버튼은 엄지 부채꼴 */
+/** 휴대폰 조작. 세로와 가로 모두. 왼쪽 어디든 스틱(세로는 아래 절반), 오른쪽 빈 곳은 시점, 버튼은 엄지 부채꼴 */
 export class TouchPad {
   x = 0; y = 0; held = new Set<Btn>(); latch = new Set<Btn>(); used = false; private root: HTMLElement; private stick: HTMLElement; private nub: HTMLElement; private ac = new AbortController(); private sid = -1; private lid = -1; private ox = 0; private oy = 0; private lx = 0; private ly = 0; private hold = '';
   constructor(private cam: OrbitCam, private set: Settings) {
@@ -19,7 +19,7 @@ export class TouchPad {
     this.stick = r.querySelector('#stick')!; this.nub = this.stick.querySelector('i')!;
     r.addEventListener('pointerdown', (e) => { e.preventDefault(); this.used = true; const b = (e.target as HTMLElement).closest('button')?.dataset.b as Btn | undefined; try { r.setPointerCapture(e.pointerId); } catch { /* 합성 이벤트 */ }
       if (b) { this.held.add(b); this.latch.add(b); this.ids.set(e.pointerId, b); r.querySelector(`[data-b=${b}]`)!.classList.add('on'); if (b === 'attack' || b === 'jump') { this.lid = this.lid < 0 ? e.pointerId : this.lid; this.lx = e.clientX; this.ly = e.clientY; } return; }
-      if (e.clientX < innerWidth * 0.45 && this.sid < 0) { this.sid = e.pointerId; this.ox = e.clientX; this.oy = e.clientY; this.stick.style.cssText = `left:${this.ox}px;top:${this.oy}px`; this.stick.classList.add('on'); } else if (this.lid < 0) { this.lid = e.pointerId; this.lx = e.clientX; this.ly = e.clientY; } }, o);
+      if (e.clientX < innerWidth * 0.45 && (innerWidth > innerHeight || e.clientY > innerHeight * 0.5) && this.sid < 0) { this.sid = e.pointerId; this.ox = e.clientX; this.oy = e.clientY; this.stick.style.cssText = `left:${this.ox}px;top:${this.oy}px`; this.stick.classList.add('on'); } else if (this.lid < 0) { this.lid = e.pointerId; this.lx = e.clientX; this.ly = e.clientY; } }, o);
     r.addEventListener('pointermove', (e) => { if (e.pointerId === this.sid) { const R = 52; let dx = e.clientX - this.ox, dy = e.clientY - this.oy; const d = Math.hypot(dx, dy); if (d > R) { this.ox += dx * (1 - R / d) * 0.6; this.oy += dy * (1 - R / d) * 0.6; dx *= R / d; dy *= R / d; } this.nub.style.transform = `translate(${dx}px,${dy}px)`; const m = Math.min(1, Math.hypot(dx, dy) / R), k = m < 0.16 ? 0 : Math.min(1, (m - 0.1) / 0.7) / (m || 1); this.x = (dx / R) * k; this.y = (-dy / R) * k; } else if (e.pointerId === this.lid) { const k = 0.0058 * this.set.sens; this.cam.look((e.clientX - this.lx) * k, (e.clientY - this.ly) * k * 0.7 * (this.set.invertY ? -1 : 1)); this.lx = e.clientX; this.ly = e.clientY; } }, o);
     const up = (e: PointerEvent) => { const b = this.ids.get(e.pointerId); if (b) { this.held.delete(b); this.ids.delete(e.pointerId); r.querySelector(`[data-b=${b}]`)!.classList.remove('on'); } if (e.pointerId === this.sid) { this.sid = -1; this.x = this.y = 0; this.nub.style.transform = ''; this.stick.classList.remove('on'); this.stick.style.cssText = ''; } if (e.pointerId === this.lid) this.lid = -1; };
     r.addEventListener('pointerup', up, o); r.addEventListener('pointercancel', up, o); r.addEventListener('contextmenu', (e) => e.preventDefault(), o);
