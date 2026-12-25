@@ -44,7 +44,8 @@ export const BANANA = {
   selfLock: sec(0.5), airStall: sec(3), returnDelay: sec(1), pickBuffer: sec(0.12),
 };
 
-export const BOARD = { x: 0, z: -43, radius: 2.2, hold: sec(2) };
+/** 탑승 원. 바나나를 들고 원 안에 서 있으면 저절로 타고, 놓치거나 나가도 탄 만큼은 남는다. 마지막 1분에는 두 배로 빨리 탄다 */
+export const BOARD = { x: 0, z: -43, radius: 3, hold: sec(4), rush: sec(60) };
 
 export const LIFE = { respawn: sec(2), protect: sec(1.5), killY: -3 };
 /** 재미 요소. 간식은 한 번에 하나만 들고, 바나나 소지자는 쓰지 못한다 */
@@ -70,8 +71,8 @@ export const MODES = { solo: { size: 6, half: 0 }, duo: { size: 4, half: 2 }, tr
 export type GameMode = keyof typeof MODES;
 export const isMode = (m: unknown): m is GameMode => typeof m === 'string' && Object.hasOwn(MODES, m);
 export const teamOf = (slot: number, mode: GameMode) => (slot < MODES[mode].half ? 0 : 1);
-/** 팀전 탑승은 2대2 7초, 3대3 4초. 우리 편이 탑승 원에 함께 있으면 두 배로 빠르다 */
-export const TEAM = { catchRange: 0.95, boardHold: { solo: sec(2), duo: sec(7), trio: sec(4) } };
+/** 팀전 탑승 시간. 팀이 함께 쌓고, 우리 편이 원에 함께 있으면 두 배로 빠르다(2대2 7초, 3대3 6초). 봇 60판에서 승자 없는 판 0, 문이 열린 뒤 평균 10~20초에 끝나도록 맞췄다 */
+export const TEAM = { catchRange: 0.95, boardHold: { solo: sec(4), duo: sec(14), trio: sec(12) } };
 export const PAD = { radius: 0.8, height: 3.3 };
 /** 섬의 변덕: 바나나가 나온 뒤 정해진 때에 10초씩 */
 export const MOOD = { at: [sec(35), sec(85), sec(140), sec(190)], life: sec(10), floatGravity: 0.42, slipAccel: 0.1, gust: 1.9 };

@@ -13,7 +13,7 @@ const dist = (a: V2, b: V2) => Math.hypot(a.x - b.x, a.z - b.z);
 export class Simulation {
   readonly seed: number; readonly roundId: number;
   rng: Rng; world = new World();
-  tick = 0; countdown: number = T.countdown; ended = false; winner: number | null = null; endReason: 'win' | 'timeout' | null = null;
+  tick = 0; countdown: number = T.countdown; ended = false; winner: number | null = null; endReason: 'win' | 'judge' | 'timeout' | null = null; /** 지금까지 탄 만큼(틱). 개인전은 번호마다, 팀전은 0번과 1번 칸에 팀마다 */ rides: number[] = [0, 0, 0, 0, 0, 0];
   players: Player[] = [];
   banana: Banana = { state: 'LOCKED', owner: null, x: PEDESTAL_CENTER.x, y: 2.5, z: PEDESTAL_CENTER.z, vx: 0, vy: 0, vz: 0, boardTicks: 0, air: 0, returning: 0, rx: 0, rz: 0, lastOwner: null, lock: 0, pass: false };
   ropes = ROPES.map(() => ({ ticks: 0, locked: false, holders: [-1, -1] }));
@@ -54,6 +54,12 @@ export class Simulation {
   get teams() { return this.mode !== 'solo'; }
   team(slot: number) { return teamOf(slot, this.mode); }
   get boardHold() { return this.teams ? TEAM.boardHold[this.mode] : BOARD.hold; }
+  /** 탄 만큼을 쌓는 칸 */
+  rideKey(slot: number) { return this.teams ? this.team(slot) : slot; }
+  /** 얼마나 탔는가. 0~1 */
+  ride(slot: number) { return Math.min(1, this.rides[this.rideKey(slot)] / this.boardHold); }
+  /** 마지막 1분. 두 배로 빨리 탄다 */
+  get rush() { return this.tick >= T.limit - BOARD.rush; }
   /** 경기에 없는 자리 */
   out(p: Player) { return p.slot >= MODES[this.mode].size; }
   /** 같은 편인가. 개인전에서는 언제나 아니다 */
@@ -106,7 +112,7 @@ export class Simulation {
       this.savePrev(cmds); return;
     }
     this.tick++;
-    if (this.tick >= T.limit) return this.end(null); // 1) 시간 초과
+    if (this.tick >= T.limit) return this.judge(); // 1) 시간이 다 되면 판정으로 가린다
     this.schedule();
     for (const t of this.targets) if (t.hit > 0) t.hit--;
 
@@ -119,7 +125,7 @@ export class Simulation {
     // 3) 잡기와 탑승 취소
     for (const p of this.players) this.grabTick(p, cmds[p.slot]);
     for (const p of this.players) this.useTick(p, cmds[p.slot]);
-    this.boardCancel(cmds);
+    this.boardCancel();
     this.devices();
     this.arms();
     this.fun();
@@ -134,12 +140,17 @@ export class Simulation {
   }
   private savePrev(cmds: Cmd[]) { for (let i = 0; i < 6; i++) this.prev[i] = { ...cmds[i] }; }
 
-  private end(winner: number | null) {
+  /** 시간이 다 되었다. 가장 많이 탄 쪽 → 바나나를 든 쪽 → 가장 오래 든 쪽 순으로 가린다. 아무도 바나나를 만지지 않았을 때만 승자가 없다 */
+  private judge() {
+    const live = this.players.filter((p) => !this.out(p)), top = Math.max(...this.rides), lead = top > 0 ? live.filter((p) => this.rides[this.rideKey(p.slot)] === top) : [], pool = lead.length ? lead : live, own = this.banana.owner, hold = pool.slice().sort((a, b) => this.tally[b.slot].hold - this.tally[a.slot].hold)[0];
+    this.end(own !== null && pool.some((p) => p.slot === own) ? own : lead.length || this.tally[hold.slot].hold > 0 ? hold.slot : null, true);
+  }
+  private end(winner: number | null, judged = false) {
     if (this.ended) return;
-    this.ended = true; this.winner = winner; this.endReason = winner === null ? 'timeout' : 'win';
-    if (this.banana.state === 'BOARDING' && winner === null) this.emit('board.cancel', { slot: this.banana.owner!, info: 'timeout' });
+    this.ended = true; this.winner = winner; this.endReason = winner === null ? 'timeout' : judged ? 'judge' : 'win';
+    if (this.banana.state === 'BOARDING' && this.endReason !== 'win') this.emit('board.cancel', { slot: this.banana.owner!, info: 'timeout' });
     this.banana.state = 'ENDED';
-    this.emit(winner === null ? 'round.fail' : 'round.win', { slot: winner ?? undefined, x: BOARD.x, y: 2, z: BOARD.z });
+    this.emit(winner === null ? 'round.fail' : 'round.win', { slot: winner ?? undefined, x: BOARD.x, y: 2, z: BOARD.z, info: this.endReason! });
   }
 
   // ───────────────────────────────────────────── 일정
@@ -345,10 +356,10 @@ export class Simulation {
     return this.balloonReady && this.holding(p) && p.grounded && this.free(p) && Math.hypot(p.x - BOARD.x, p.z - BOARD.z) <= BOARD.radius;
   }
 
-  /** E 우선순위: 탑승 → 구조 → 장치 → 줍기. 화면 안내도 이 함수를 쓴다 */
+  /** E 우선순위: 구조 → 장치 → 줍기. 화면 안내도 이 함수를 쓴다 */
   findUse(p: Player, aim: number): UseTarget | null {
     if (!this.free(p)) return null;
-    if (this.holding(p)) return this.canBoard(p) ? { kind: 'board', a: 0, b: 0 } : null;
+    if (this.holding(p)) return null; // 탑승은 원 안에 서 있기만 하면 된다
     let best: UseTarget | null = null, bd = Infinity;
     const near = (x: number, z: number, r: number, t: UseTarget) => {
       const d = Math.hypot(x - p.x, z - p.z);
@@ -577,20 +588,20 @@ export class Simulation {
     this.emit('banana.pick', { slot: p.slot, ...this.at(p) });
   }
 
-  private boardCancel(cmds: Cmd[]) {
+  private boardCancel() {
     const b = this.banana;
     if (b.state !== 'BOARDING') return;
-    const p = this.players[b.owner!], c = cmds[p.slot];
-    if (c.use && p.use?.kind === 'board' && this.canBoard(p)) return;
+    const p = this.players[b.owner!];
+    if (this.canBoard(p)) return;
     b.state = 'HELD'; b.boardTicks = 0; p.use = null; this.stats.boardCancels++;
-    this.emit('board.cancel', { slot: p.slot, info: p.grabbedBy >= 0 ? 'grabbed' : 'release' });
+    this.emit('board.cancel', { slot: p.slot, info: p.grabbedBy >= 0 ? 'grabbed' : 'leave' });
   }
   private boardProgress() {
     const b = this.banana; if (b.owner === null) return;
     const p = this.players[b.owner];
-    if (b.state === 'HELD' && p.use?.kind === 'board' && this.canBoard(p)) { b.state = 'BOARDING'; b.boardTicks = 0; this.emit('board.start', { slot: p.slot, ...this.at(p) }); }
+    const k = this.rideKey(p.slot); if (b.state === 'HELD' && this.canBoard(p)) { b.state = 'BOARDING'; b.boardTicks = this.rides[k]; this.emit('board.start', { slot: p.slot, ...this.at(p) }); }
     if (b.state !== 'BOARDING') return;
-    b.boardTicks += this.mates(p).some((m) => this.free(m) && Math.hypot(m.x - BOARD.x, m.z - BOARD.z) <= BOARD.radius) ? 2 : 1;
+    b.boardTicks = this.rides[k] += (this.mates(p).some((m) => this.free(m) && Math.hypot(m.x - BOARD.x, m.z - BOARD.z) <= BOARD.radius) ? 2 : 1) * (this.rush ? 2 : 1);
     if (b.boardTicks >= this.boardHold) this.end(p.slot);
   }
 

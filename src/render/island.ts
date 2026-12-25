@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COOP, T } from '../sim/config';
+import { BOARD, COOP, T } from '../sim/config';
 import type { Simulation } from '../sim/sim';
 import type { SimEvent } from '../sim/types';
 import { BALLOON, DOORS, PULLEYS, ROPES, TARGETS, type Region, type Solid } from '../sim/world';
@@ -67,7 +67,7 @@ export class Island {
     const rm = new THREE.MeshBasicMaterial({ color: '#FFBE28', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }); for (const [a, b] of [[0.62, 0.7], [0.88, 0.93]]) { const r = new THREE.Mesh(new THREE.RingGeometry(a, b, 48).rotateX(-Math.PI / 2), rm); this.rings.add(r); } G.add(this.rings, this.banana);
     this.retRing = new THREE.Mesh(new THREE.BufferGeometry(), rm.clone()); G.add(this.retRing);
     // 탑승 원
-    const br = new THREE.Mesh(new THREE.RingGeometry(2.08, 2.2, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff7e8', transparent: true, opacity: 0.9, depthWrite: false })); br.position.set(0, 2.025, -43); this.boardRing = br; this.boardFill = new THREE.Mesh(new THREE.CircleGeometry(2.08, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ea7a63', transparent: true, opacity: 0.16, depthWrite: false })); this.boardFill.position.set(0, 2.02, -43); G.add(br, this.boardFill);
+    const br = new THREE.Mesh(new THREE.RingGeometry(BOARD.radius - 0.13, BOARD.radius, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff7e8', transparent: true, opacity: 0.9, depthWrite: false })); br.position.set(0, 2.025, -43); this.boardRing = br; this.boardFill = new THREE.Mesh(new THREE.CircleGeometry(BOARD.radius - 0.13, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ea7a63', transparent: true, opacity: 0.16, depthWrite: false })); this.boardFill.position.set(0, 2.02, -43); G.add(br, this.boardFill);
     this.balloon.position.set(BALLOON.x, 19, BALLOON.z); G.add(this.balloon, this.tether);
     this.scatter(); this.toys = new Toys(sim, G); this.arms = new Arsenal(sim, G, low);
     if (!low) { this.burner = new THREE.PointLight('#ff9340', 0, 17, 1.6); this.burner.position.y = 3.1; this.balloon.add(this.burner); this.glow = new THREE.PointLight('#ffc247', 0, 5.5, 1.8); G.add(this.glow); }

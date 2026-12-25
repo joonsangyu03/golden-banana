@@ -33,7 +33,8 @@ export class Hud {
   constructor(private set: Settings) {}
   toast(s: string, t = 1.8) { const e = $('#toast'); e.textContent = s; e.classList.remove('in'); void e.offsetWidth; e.classList.add('in'); this.toastT = t; }
   caption(text: string, dir: number | null) { if (!this.set.captions) return; const a = dir === null ? '' : arrow(dir) + ' '; this.caps = this.caps.filter((c) => c.h !== a + text).slice(-1); this.caps.push({ t: 1.8, h: a + text }); }
-  reset() { this.toastT = 0; $('#toast').textContent = ''; this.caps = []; }
+  private rushed = false;
+  reset() { this.rushed = false; this.toastT = 0; $('#toast').textContent = ''; this.caps = []; }
 
   onEvent(e: SimEvent, c: HudCtx) {
     const me = c.me, dir = e.x !== undefined ? c.relDir(e.x, e.z!) : null;
@@ -49,7 +50,7 @@ export class Hud {
       case 'floor.warn': if (e.info !== 'bridge') this.caption('밧줄 끊어지는 소리', null); break;
       case 'balloon.ready': this.toast('지금 탑승 가능', 2.2); this.caption('버너가 켜진다', dir); break;
       case 'board.start': this.caption(`${e.slot! + 1}번 탑승 시작`, e.slot === me ? null : dir); break;
-      case 'board.cancel': if (e.info !== 'timeout') this.caption('탑승 취소, 헛바람', null); break;
+      case 'board.cancel': if (e.info !== 'timeout' && e.info !== 'judge') this.caption('탑승이 끊겼다, 탄 만큼은 남는다', null); break;
       case 'rescue.ok': if (e.other === me || e.slot === me) this.toast(e.other === me ? `${e.slot! + 1}번이 구해 줬다!` : '구했다!', 1.4); break;
       case 'npc.arrive': this.caption('구조 원숭이가 돕는 중', null); break;
       case 'rope.wait': if (e.n! < 3 && dir !== null) this.caption('팽팽한 줄, 한 명 더!', dir); break;
@@ -74,7 +75,7 @@ export class Hud {
     const s = c.sim, me = s.players[c.me], b = s.banana, K = KEYS[c.device];
     if ((this.toastT -= dt) <= 0) $('#toast').textContent = '';
     this.caps.forEach((x) => (x.t -= dt)); this.caps = this.caps.filter((x) => x.t > 0); html($('#cap'), this.caps.map((x) => `<span>${x.h}</span>`).join(''));
-    const left = Math.max(0, Math.ceil(390 - s.time)), te = $('#time'); te.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; te.classList.toggle('low', left <= 30);
+    const left = Math.max(0, Math.ceil(390 - s.time)), te = $('#time'); te.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; te.classList.toggle('low', left <= 30); if (left <= 60 && left > 57 && s.contest && !this.rushed) { this.rushed = true; this.toast('마지막 1분! 두 배로 빨리 타요', 2.6); }
 
     // 목표
     let h = '', p = '', pips = '';
@@ -82,17 +83,17 @@ export class Hud {
     else if (!s.bridgeOpen) { h = '두 명씩 줄을 당겨요'; p = me.use?.kind === 'handle' && !both(s, me.use.a) ? '반대편 줄을 잡아 줘!' : '양쪽 손잡이를 함께 2초'; pips = s.ropes.map((r) => (r.locked ? '<div class="r ok">완료</div>' : `<div class="r"><span class="d ${r.holders[0] >= 0 ? 'on' : ''}"></span><span class="d ${r.holders[1] >= 0 ? 'on' : ''}"></span></div>`)).join(''); }
     else if (!s.pulley.done) { h = '좌우 도르래를 돌려요'; p = s.pulley.holders[0] && s.pulley.holders[1] ? '좋아, 계속!' : '양쪽에 한 명씩 필요해요'; pips = `<div class="r"><span class="d ${s.pulley.holders[0] ? 'on' : ''}"></span><span class="d ${s.pulley.holders[1] ? 'on' : ''}"></span></div><div class="bar" style="align-self:center"><b style="width:${((s.pulley.ticks / COOP.pulleyTotal) * 100).toFixed(1)}%"></b></div>`; }
     else if (!s.contest) { const n = Math.max(0, Math.ceil((s.bananaAt - s.tick) / 60)); h = `바나나까지 ${n}초`; p = '발판을 둘이 밟아 지름길을 열고, 코코넛으로 던지기를 연습해요'; pips = s.doors.map((d) => (d.open ? '<div class="r ok">열림</div>' : `<div class="r"><span class="d ${d.on[0] ? 'on' : ''}"></span><span class="d ${d.on[1] ? 'on' : ''}"></span></div>`)).join(''); }
-    else if (s.holding(me)) { if (s.balloonReady) { h = '열기구로!'; p = s.teams ? '우리 편이 옆에 서면 두 배로 빨리 타요' : '두 손으로 꼭! 2초'; } else { h = `${Math.ceil((s.balloonAt - s.tick) / 60)}초만 지켜요`; p = '열기구가 내려오면 탈 수 있어요'; } }
+    else if (s.holding(me)) { if (s.balloonReady) { h = '열기구로!'; p = s.teams ? '원 안에 서 있으면 타져요. 우리 편과 함께면 두 배' : '원 안에 서 있으면 타져요. 놓쳐도 탄 만큼 남아요'; } else { h = `${Math.ceil((s.balloonAt - s.tick) / 60)}초만 지켜요`; p = '열기구가 내려오면 탈 수 있어요'; } }
     else if (b.owner !== null && s.ally(b.owner, c.me)) { h = '우리 편이 들고 있어요'; p = s.balloonReady ? '열기구에 함께 서서 지켜요' : '상대를 막아 주세요'; }
-    else if (b.owner !== null) { h = `${b.owner + 1}번이 들고 있다`; p = s.balloonReady ? '타기 전에 밀어내요!' : '밀어서 떨어뜨려요'; }
+    else if (b.owner !== null) { h = `${b.owner + 1}번이 들고 있다`; p = s.balloonReady ? '원 밖으로 밀어내요!' : '밀어서 떨어뜨려요'; }
     else { h = '바나나를 잡아요'; p = s.balloonReady ? (s.teams ? '먼저 타는 팀이 이겨요' : '열기구는 한 자리예요') : `열기구까지 ${Math.max(0, Math.ceil((s.balloonAt - s.tick) / 60))}초`; }
     html($('#goal h2'), h); html($('#goal p'), p); html($('#pips'), pips);
 
-    const row = (q: (typeof s.players)[0]) => `<div class="${q.slot === c.me ? 'me ' : ''}${b.owner === q.slot ? 'has ' : ''}${q.dead ? 'out' : ''}">${badge(q.slot, q.char)}<span>${q.slot === c.me ? '나' : c.names[q.slot]}${b.owner === q.slot ? (b.state === 'BOARDING' ? ' 탑승 중' : ' 바나나') : q.hang ? ' 매달림' : ''}</span></div>`;
-    html($('#who'), s.teams ? [0, 1].map((t) => `<section class="team" style="--t:${TEAMS[t].color}"><h4>${teamIcon(t)}<span>${TEAMS[t].name}</span></h4>${s.players.filter((q) => !s.out(q) && s.team(q.slot) === t).map(row).join('')}</section>`).join('') : s.players.map(row).join('')); $('#who').classList.toggle('duo', s.teams); $('#who').classList.toggle('trio', s.mode === 'trio');
+    const pc = (slot: number) => (s.balloonReady ? `style="--p:${Math.round(s.ride(slot) * 100)}%"` : ''), row = (q: (typeof s.players)[0]) => `<div ${s.teams ? '' : pc(q.slot)} class="${q.slot === c.me ? 'me ' : ''}${b.owner === q.slot ? 'has ' : ''}${q.dead ? 'out' : ''}">${badge(q.slot, q.char)}<span>${q.slot === c.me ? '나' : c.names[q.slot]}${b.owner === q.slot ? (b.state === 'BOARDING' ? ' 탑승 중' : ' 바나나') : q.hang ? ' 매달림' : ''}</span></div>`;
+    html($('#who'), s.teams ? [0, 1].map((t) => `<section class="team" style="--t:${TEAMS[t].color}"><h4 ${pc(t * 5)}>${teamIcon(t)}<span>${TEAMS[t].name}</span></h4>${s.players.filter((q) => !s.out(q) && s.team(q.slot) === t).map(row).join('')}</section>`).join('') : s.players.map(row).join('')); $('#who').classList.toggle('duo', s.teams); $('#who').classList.toggle('trio', s.mode === 'trio');
 
     // 탑승 진행과 붕괴 예고
-    const bd = b.state === 'BOARDING'; show($('#board'), bd); if (bd) { $('#board span').textContent = b.owner === c.me ? '두 손으로 꼭!' : `${b.owner! + 1}번 탑승 중`; $('#board b').style.width = (b.boardTicks / s.boardHold) * 100 + '%'; }
+    const bd = b.state === 'BOARDING'; show($('#board'), bd); if (bd) { $('#board span').textContent = b.owner === c.me ? '타는 중! 버텨요' : `${b.owner! + 1}번 탑승 중`; $('#board b').style.width = (b.boardTicks / s.boardHold) * 100 + '%'; }
     const wr = [...s.world.warned].filter((r) => r !== 'bridge')[0]; show($('#warn'), !!wr); if (wr) { const n = Math.ceil((s.collapseTick(wr) - s.tick) / 60), ax = wr === 'outer' ? (me.x < 0 ? 1 : -1) : 0, az = wr === 'outer' ? 0 : -1; $('#warn .arr').textContent = arrow(c.relDir(me.x + ax * 10, me.z + az * 10)); $('#warn .t').textContent = ZONE[wr]; $('#warn .n').textContent = String(n); }
 
     // 가능한 행동 하나
@@ -103,7 +104,7 @@ export class Hud {
       else if (me.grabbedBy >= 0) a = key(K.jump) + (me.escape ? '빠져나가는 중' : '빠져나오기');
       else if (me.grabbing >= 0) a = key(K.atk) + '던지기';
       else {
-        const u = me.use ?? s.findUse(me, c.aim);
+        const u = me.use ?? s.findUse(me, c.aim); if (s.canBoard(me)) { a = '<b>타는 중! 원 안에서 버텨요</b>'; prog = s.ride(c.me); }
         if (u) {
           const label = { board: '꾹 눌러 탑승', rescue: '꾹 눌러 끌어올리기', handle: '꾹 눌러 줄 당기기', pulley: '꾹 눌러 돌리기', pickup: '바나나 줍기', coconut: '코코넛 줍기', weapon: '무기 바꾸기' }[u.kind]; a = key(K.use) + label;
           if (me.use) prog = u.kind === 'rescue' ? me.useTicks / COOP.rescueHold : u.kind === 'handle' ? s.ropes[u.a].ticks / COOP.ropeHold : u.kind === 'pulley' ? s.pulley.ticks / COOP.pulleyTotal : u.kind === 'board' ? b.boardTicks / s.boardHold : 0;

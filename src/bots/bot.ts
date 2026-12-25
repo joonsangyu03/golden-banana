@@ -50,7 +50,7 @@ export class BotController implements Controller {
     else if (g.face) c.aim = Math.atan2(g.face.x - p.x, g.face.z - p.z);
     if (g.tag === 'practice' && near && p.coconut >= 0) { if (--this.grabHold <= 0) { c.attack = !this.wasAtk; this.grabHold = 40; } }
     if (g.use && near) { c.use = !(this.wasUse && !p.use); }
-    if (sim.holding(p) && g.tag === 'board' && sim.canBoard(p)) { c.use = !(this.wasUse && !p.use); if (sim.banana.state === 'BOARDING' && dist(p, BOARD) < 0.6) { c.mx = c.mz = 0; } }
+    if (sim.holding(p) && g.tag === 'board' && sim.canBoard(p)) { if (sim.banana.state === 'BOARDING' && dist(p, BOARD) < 0.6) { c.mx = c.mz = 0; } }
     this.stuck(sim, p, c, near);
     this.wasUse = c.use; this.wasAtk = c.attack; this.wasGrab = c.grab; this.wasJump = c.jump;
     return c;

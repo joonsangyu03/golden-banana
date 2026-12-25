@@ -60,7 +60,7 @@ describe('P1 · 구조, 잡기, 추락', () => {
     const r = new Rig({ scenario: 'p0' }).clear(0, 1); r.put(0, 0, -36, N).put(1, 0, -37).give(1).set(0, { grab: true, aim: N }).run(5); const z = r.p[1].z; r.set(0, { attack: true }).run(40);
     expect(z - r.p[1].z).toBeGreaterThan(2.7); expect(z - r.p[1].z).toBeLessThan(3.2); expect(r.n('banana.drop')).toBe(1);
   });
-  test('잡히면 탑승은 취소되지만 바나나는 유지', () => { const r = new Rig({ scenario: 'p0' }).clear(0, 1); r.until(() => r.sim.balloonReady); r.put(0, 0, -43).give(0).put(1, 0, -42, N).set(0, use).run(30).set(1, { grab: true, aim: N }).run(2); expect(r.b.state).toBe('HELD'); expect(r.b.owner).toBe(0); expect(r.n('board.cancel')).toBe(1); });
+  test('잡히면 탑승은 취소되지만 바나나는 유지', () => { const r = new Rig({ scenario: 'p0' }).clear(0, 1); r.until(() => r.sim.balloonReady); r.put(0, 0, -43).give(0).put(1, 0, -42, N).run(30).set(1, { grab: true, aim: N }).run(2); expect(r.b.state).toBe('HELD'); expect(r.b.owner).toBe(0); expect(r.n('board.cancel')).toBe(1); });
   test('피격 뒤 1.25초 면역', () => { const r = new Rig({ scenario: 'p0' }).clear(0, 1, 2); r.put(0, 0, -36, N).put(1, 0, -37).set(0, { attack: true, aim: N }).run(12); expect(r.p[1].immune).toBeGreaterThan(90); r.put(2, r.p[1].x, r.p[1].z + 1, N).set(2, { attack: true, aim: N }).run(12); expect(r.n('body.hit')).toBe(1); });
   test('밀려도 벽을 뚫지 않는다', () => { const r = new Rig({ scenario: 'p0' }).clear(0, 1); r.put(1, -6, -28, 0).put(0, -6, -29.1, 0).set(0, { attack: true, aim: 0 }).run(60); expect(r.p[1].z).toBeLessThan(-27.5 - 0.31); });
 });

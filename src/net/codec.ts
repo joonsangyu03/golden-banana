@@ -38,7 +38,7 @@ export function quantize(c: Cmd): Cmd { const w = new Writer(); syncCmd(w, { ...
 
 /** 경기의 움직이는 상태 전부 */
 export function syncSim(o: Io, s: Simulation) {
-  s.tick = o.i(s.tick); s.countdown = o.i(s.countdown); s.ended = o.b(s.ended); const w = o.i(s.winner ?? -1); s.winner = w < 0 ? null : w; const er = o.i(s.endReason === 'win' ? 1 : s.endReason ? 2 : 0); s.endReason = er === 1 ? 'win' : er ? 'timeout' : null;
+  s.tick = o.i(s.tick); s.countdown = o.i(s.countdown); s.ended = o.b(s.ended); const w = o.i(s.winner ?? -1); s.winner = w < 0 ? null : w; const er = o.i(s.endReason === 'win' ? 1 : s.endReason === 'judge' ? 3 : s.endReason ? 2 : 0); s.endReason = er === 1 ? 'win' : er === 3 ? 'judge' : er ? 'timeout' : null; for (let i = 0; i < 6; i++) s.rides[i] = o.i(s.rides[i]);
   s.rng.s = o.u(s.rng.s); s.priority = o.i(s.priority); s.spawnTick = o.i(s.spawnTick); s.balloonReady = o.b(s.balloonReady); s.bridgeOpen = o.b(s.bridgeOpen); s.bridgeOpenTick = o.i(s.bridgeOpenTick); s.cliffTick = o.i(s.cliffTick);
   for (const p of s.players) {
     for (const k of PF) p[k] = o.f(p[k]); for (const k of PI) p[k] = o.i(p[k]); p.grounded = o.b(p.grounded); p.hangUsed = o.b(p.hangUsed); p.zone = pick(o, ZN, p.zone);

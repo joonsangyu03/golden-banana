@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { BOARD } from '../src/sim/config';
 import { Rig } from './helpers';
 import { Match } from '../src/bots/match';
 import { replay } from '../src/sim/sim';
@@ -18,30 +19,30 @@ describe('P0 · 결말 검증', () => {
     r.put(1, r.p[0].x, r.p[0].z + 1.1, N).set(1, { attack: true, aim: N }).run(12); r.set(1, { attack: false });
     expect(r.b.state).toBe('AIRBORNE'); expect(r.p[0].roll).toBeGreaterThan(0); expect(r.n('banana.drop')).toBe(1);
     r.until(() => r.b.state === 'FREE'); r.put(1, r.b.x, r.b.z + 0.8).set(1, { use: true }).run(1); expect(r.b.owner).toBe(1); r.set(1, { use: false });
-    r.put(1, 0, -43).until(() => r.sim.balloonReady); r.set(1, { use: true }).run(60); expect(r.b.state).toBe('BOARDING'); expect(r.b.boardTicks).toBeGreaterThan(55);
-    r.set(1, { use: false }).run(1); expect(r.b.state).toBe('HELD'); expect(r.b.boardTicks).toBe(0); expect(r.n('board.cancel')).toBe(1);
-    r.set(1, { use: true }).run(119); expect(r.sim.ended).toBe(false); r.run(2);
+    r.put(1, 0, -43).until(() => r.sim.balloonReady); r.run(60); expect(r.b.state).toBe('BOARDING'); expect(r.b.boardTicks).toBeGreaterThan(55);
+    r.put(1, 0, -36).run(1); expect(r.b.state).toBe('HELD'); const kept = r.sim.rides[1]; expect(kept).toBeGreaterThan(55); expect(r.n('board.cancel')).toBe(1); // 나가도 탄 만큼은 남는다
+    r.put(1, 0, -43).run(BOARD.hold - kept - 1); expect(r.sim.ended).toBe(false); r.run(2);
     expect(r.sim.ended).toBe(true); expect(r.sim.winner).toBe(1); expect(r.b.state).toBe('ENDED'); expect(r.n('round.win')).toBe(1);
     const h = r.sim.hash(); r.set(1, { mz: -1 }).run(60); expect(r.sim.hash()).toBe(h); expect(r.n('round.win')).toBe(1); // 종료 후 잠금
   });
 
   test('t<300에는 탑승할 수 없다', () => { const r = p0().clear(0); r.put(0, 0, -43).give(0).set(0, { use: true }).run(200); expect(r.b.state).toBe('HELD'); expect(r.sim.ended).toBe(false); });
 
-  test('탑승 1.99초에 밀림 / 완료 틱에 피격: 승리하지 않고 드롭 한 번, 취소 한 번', () => {
-    for (const hitAt of [119, 120]) {
+  test('탑승 완료 직전에 밀림 / 완료 틱에 피격: 승리하지 않고 드롭 한 번, 취소 한 번', () => {
+    for (const hitAt of [BOARD.hold - 1, BOARD.hold]) {
       const r = p0().clear(0, 1); r.until(() => r.sim.balloonReady);
       r.put(0, 0, -43).give(0).put(1, 0, -41.9, N);
       r.set(0, { use: true });
       for (let k = 1; k <= hitAt; k++) { if (k === hitAt - 8) r.set(1, { attack: true, aim: N }); r.run(1); }
-      expect(r.n('body.hit')).toBe(1); expect(r.sim.ended).toBe(false); expect(r.n('banana.drop')).toBe(1); expect(r.n('board.cancel')).toBe(1); expect(r.b.boardTicks).toBe(0);
+      expect(r.n('body.hit')).toBe(1); expect(r.sim.ended).toBe(false); expect(r.n('banana.drop')).toBe(1); expect(r.n('board.cancel')).toBe(1); expect(r.b.boardTicks).toBe(0); expect(r.sim.rides[0]).toBeLessThan(BOARD.hold);
     }
   });
 
-  test('탑승 중 390초 도달: 승자 없음, 결과 이벤트 하나', () => {
-    const r = p0().clear(0); r.put(0, 0, -43).give(0); r.sim.tick = 390 * 60 - 120; r.sim.balloonReady = true;
-    r.set(0, { use: true }).run(119); expect(r.b.state).toBe('BOARDING'); r.run(5);
-    expect(r.sim.ended).toBe(true); expect(r.sim.winner).toBeNull(); expect(r.n('round.fail')).toBe(1); expect(r.n('round.win')).toBe(0);
+  test('390초가 되면 판정: 가장 많이 탄 쪽, 같으면 든 쪽, 아무도 만지지 않았으면 승자 없음', () => {
+    const go = (f: (r: Rig) => void) => { const r = p0().clear(0, 1, 2); r.sim.balloonReady = true; r.sim.tick = 390 * 60 - 40; f(r); r.run(45); expect(r.sim.ended).toBe(true); expect(r.n('round.win') + r.n('round.fail')).toBe(1); return [r.sim.winner, r.sim.endReason]; };
+    expect(go((r) => { r.put(0, 0, -43).give(0); r.sim.rides[2] = 150; })).toEqual([2, 'judge']); expect(go((r) => { r.put(1, 0, -30).give(1); })).toEqual([1, 'judge']); expect(go((r) => { r.sim.tally[2].hold = 5; })).toEqual([2, 'judge']); expect(go(() => {})).toEqual([null, 'timeout']);
   });
+  test('마지막 1분에는 두 배로 빨리 탄다', () => { const t = (at: number) => { const r = p0().clear(0); r.sim.balloonReady = true; r.sim.tick = at * 60; r.put(0, 0, -43).give(0).run(60); return r.sim.rides[0]; }; expect(t(301)).toBe(60); expect(t(331)).toBe(120); });
 
   test('두 명이 같은 틱에 줍기: 소유자 1명, 획득음 1회, 재현 가능', () => {
     const go = (seed: number) => { const r = new Rig({ scenario: 'p0', seed }).clear(2, 4); r.put(2, -1, -18, Math.PI / 2).put(4, 1, -18, -Math.PI / 2); r.set(2, { use: true }).set(4, { use: true }).run(3); expect(r.n('banana.pick')).toBe(1); return r.b.owner; };
